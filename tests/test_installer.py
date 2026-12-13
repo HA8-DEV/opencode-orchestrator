@@ -20,6 +20,11 @@ def run_install(config_dir, *extra):
 
 
 def main():
+    proc = subprocess.run(
+        [sys.executable, str(INSTALLER), "--version"], text=True, capture_output=True
+    )
+    assert proc.returncode == 0 and "1.1.0" in proc.stdout, proc.stdout + proc.stderr
+
     with tempfile.TemporaryDirectory(prefix="orchestrator-install-test-") as tmp:
         config = pathlib.Path(tmp) / "opencode"
         config.mkdir(parents=True)

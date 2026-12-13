@@ -23,13 +23,13 @@ import os
 import re
 import shutil
 import stat
-import sys
 from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 DEFAULT_PATTERN = re.compile(r'("default_agent"\s*:\s*")([^"]*)(")')
 MANIFEST_NAME = ".opencode-orchestrator-manifest.json"
+VERSION = "1.1.0"
 
 
 def default_config_dir():
@@ -200,7 +200,8 @@ def read_manifest(config_dir):
 
 def write_manifest(config_dir, rel_paths, dry_run):
     path = manifest_path(config_dir)
-    content = json.dumps({"version": 1, "files": sorted(rel_paths)}, indent=2) + "\n"
+    payload = {"version": 1, "orchestrator_version": VERSION, "files": sorted(rel_paths)}
+    content = json.dumps(payload, indent=2) + "\n"
     if dry_run:
         print(f"  [dry-run] would write manifest: {path}")
         return
@@ -264,6 +265,7 @@ def main(argv=None):
                         help="OpenCode config dir (default: ~/.config/opencode)")
     parser.add_argument("--dry-run", action="store_true", help="print actions without writing")
     parser.add_argument("--uninstall", action="store_true", help="remove installed files")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {VERSION}")
     args = parser.parse_args(argv)
 
     config_dir = (args.config_dir or default_config_dir()).expanduser().resolve()

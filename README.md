@@ -5,6 +5,7 @@
 ![License](https://img.shields.io/badge/license-MIT-blue)
 ![Python](https://img.shields.io/badge/python-3.9%2B-blue)
 ![OpenCode](https://img.shields.io/badge/OpenCode-2.x-black)
+![Tests](https://github.com/HA8-DEV/opencode-orchestrator/actions/workflows/tests.yml/badge.svg)
 
 [English](#english) · [Tiếng Việt](#tiếng-việt)
 

@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-14
+
+### Added
+
+- `--version` flags on `install.py` and `scripts/orchestrator.py`; the
+  install manifest now records `orchestrator_version` so you can tell
+  which release is installed.
+- Repository automation: Dependabot (weekly GitHub Actions updates),
+  a tag-triggered release workflow, `SECURITY.md`, a CI badge in the
+  README, a ruff lint job in CI, and an expanded test matrix
+  (Python 3.10–3.13 on Ubuntu + Windows).
+- `.gitattributes` pins LF line endings for all text files.
+
 ### Changed
 
 - CI: bump `actions/checkout` v4 → v7 and `actions/setup-python` v5 → v7
@@ -25,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   JSON (`.json`) valid; duplicate `default_agent` keys are all updated;
   uninstall resets `default_agent` regardless of spacing variants.
 - `install.sh` falls back to `python` when `python3` is unavailable.
+- Clear ruff findings in `install.py` (unused `sys` import) and
+  `scripts/orchestrator.py` (redundant f-string prefix).
 - Ignore local `.opencode/` session state in git.
 - README: replace `<you>` clone URL placeholder with the actual repo
   owner, and fix the installed-agents path (`agents/`, not `agent/`) in

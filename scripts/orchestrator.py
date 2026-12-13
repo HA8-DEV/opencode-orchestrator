@@ -22,6 +22,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
+VERSION = "1.1.0"
+
 ARTIFACT_FILES = (
     "00-request.md",
     "01-implementation-plan.md",
@@ -290,7 +292,7 @@ def cmd_worktree_create(args):
 
     for entry in worktree_entries(root):
         if Path(entry["path"]).resolve() == wt_path:
-            print(f"EXISTS=True")
+            print("EXISTS=True")
             print(f"WORKTREE={wt_path}")
             print(f"BRANCH={branch}")
             print(f"TASK={args.task}")
@@ -556,6 +558,7 @@ def cmd_serve(args):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--version", action="version", version=f"%(prog)s {VERSION}")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_init = sub.add_parser("init", help="scaffold an artifact run")
