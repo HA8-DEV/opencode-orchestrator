@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- CI: bump `actions/checkout` v4 → v7 and `actions/setup-python` v5 → v7
+  (drops the Node 20 deprecation warning).
+
 ### Fixed
 
 - Ignore local `.opencode/` session state in git.
