@@ -1,0 +1,155 @@
+import http.client
+import importlib.util
+import pathlib
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts" / "orchestrator.py"
+BASE = pathlib.Path(tempfile.mkdtemp(prefix="orchestrator-tool-test-"))
+REPO = BASE / "repo"
+
+
+def free_port():
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    return port
+
+
+def run(cmd, cwd=None, check=True):
+    proc = subprocess.run(cmd, cwd=cwd, text=True, capture_output=True)
+    if check and proc.returncode != 0:
+        raise AssertionError(f"command failed {cmd}\n{proc.stdout}\n{proc.stderr}")
+    return proc
+
+
+def git(*args, cwd=REPO):
+    return run(["git", *args], cwd=cwd)
+
+
+def main():
+    REPO.mkdir(parents=True)
+    git("init", "-b", "main")
+    git("config", "user.email", "test@example.invalid")
+    git("config", "user.name", "Orchestrator Test")
+    (REPO / "README.md").write_text("# test\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-m", "init")
+
+    proc = run([sys.executable, str(SCRIPT), "init", "--repo", str(REPO), "--title", "Test Run Alpha"])
+    kv = dict(line.split("=", 1) for line in proc.stdout.strip().splitlines() if "=" in line)
+    run_id = kv["RUN"]
+    run_dir = pathlib.Path(kv["RUN_DIR"])
+    for name in ("00-request.md", "01-implementation-plan.md", "02-progress.md", "03-walkthrough.md"):
+        assert (run_dir / name).is_file(), name
+    assert (run_dir / "reports").is_dir() and (run_dir / "scratch").is_dir()
+
+    for status in ("running", "done"):
+        run([
+            sys.executable, str(SCRIPT), "record",
+            "--repo", str(REPO), "--run", run_id, "--task", "T1",
+            "--owner", "fullstack-developer", "--status", status,
+            "--summary", "did the thing", "--files", "src/a.py",
+            "--evidence", "pytest 3 passed", "--blocker", "",
+        ])
+    board = (run_dir / "02-progress.md").read_text(encoding="utf-8")
+    assert board.count("| T1 |") == 1 and "| done |" in board, board
+    assert (run_dir / "reports" / "T1.md").is_file()
+
+    def create_wt(task):
+        proc = run([
+            sys.executable, str(SCRIPT), "worktree", "create",
+            "--repo", str(REPO), "--run", run_id, "--task", task,
+        ])
+        data = dict(line.split("=", 1) for line in proc.stdout.strip().splitlines() if "=" in line)
+        return pathlib.Path(data["WORKTREE"]), data["BRANCH"]
+
+    wt1, branch1 = create_wt("T1")
+    wt2, branch2 = create_wt("T2")
+    assert branch1.endswith(run_id + "/T1") and branch2.endswith(run_id + "/T2")
+    for wt, fname in ((wt1, "one.txt"), (wt2, "two.txt")):
+        (wt / fname).write_text(fname + "\n", encoding="utf-8")
+        git("add", ".", cwd=wt)
+        git("commit", "-m", f"work {fname}", cwd=wt)
+
+    proc = run([sys.executable, str(SCRIPT), "worktree", "list", "--repo", str(REPO), "--run", run_id])
+    assert branch1 in proc.stdout and branch2 in proc.stdout
+
+    wt3, _ = create_wt("T3")
+    (wt3 / "README.md").write_text("dirty\n", encoding="utf-8")
+    proc = run([
+        sys.executable, str(SCRIPT), "worktree", "remove",
+        "--repo", str(REPO), "--run", run_id, "--task", "T3",
+    ], check=False)
+    assert proc.returncode == 2 and wt3.exists()
+    git("checkout", "--", "README.md", cwd=wt3)
+    run([
+        sys.executable, str(SCRIPT), "worktree", "remove",
+        "--repo", str(REPO), "--run", run_id, "--task", "T3",
+    ])
+    assert not wt3.exists()
+
+    spec = importlib.util.spec_from_file_location("orchestrator_tool", SCRIPT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    rendered = mod.render_markdown("# Hello\n\n<script>alert(1)</script>\n\n- a **b**\n")
+    assert "<h1>Hello</h1>" in rendered and "&lt;script&gt;" in rendered, rendered
+    assert "<strong>b</strong>" in rendered, rendered
+
+    port = free_port()
+    server = subprocess.Popen(
+        [sys.executable, str(SCRIPT), "serve", "--repo", str(REPO), "--port", str(port)],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+    )
+    try:
+        body = None
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=2) as resp:
+                    body = resp.read().decode("utf-8")
+                break
+            except Exception:
+                time.sleep(0.3)
+        assert body and run_id in body, body
+
+        def get(path):
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            conn.request("GET", path)
+            resp = conn.getresponse()
+            data = resp.read().decode("utf-8", errors="replace")
+            conn.close()
+            return resp.status, data
+
+        status, data = get(f"/run/{run_id}/")
+        assert status == 200 and "02-progress" in data, (status, data[:500])
+        status, data = get(f"/run/{run_id}/02-progress.md")
+        assert status == 200 and "T1" in data, (status, data[:500])
+        status, data = get(f"/run/{run_id}/reports/T1.md")
+        assert status == 200 and "did the thing" in data, (status, data[:500])
+        status, _ = get(f"/run/{run_id}/../02-progress.md")
+        assert status == 404
+        status, _ = get(f"/run/{run_id}/../../README.md")
+        assert status == 404
+    finally:
+        server.terminate()
+        try:
+            server.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            server.kill()
+
+    print("ALL_TESTS_OK=True")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    finally:
+        shutil.rmtree(BASE, ignore_errors=True)

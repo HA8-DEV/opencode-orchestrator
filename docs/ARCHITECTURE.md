@@ -1,0 +1,39 @@
+# Architecture — Antigravity patterns mapped to OpenCode
+
+This project ports the *working patterns* of Google Antigravity's
+Orchestrator / Boost / Swarm / Workflow (`/run-workflow`) / Teamwork to
+OpenCode, using only agent Markdown files and environment primitives
+OpenCode already has. Nothing here requires a plugin runtime.
+
+## Pattern mapping
+
+| Antigravity | This project | Mechanism |
+|---|---|---|
+| Orchestrator (planner + fast executor, one chat) | `orchestrator` primary + executor subagents | Primary plans/splits/spot-checks, never edits (`edit`/`shell` denied except `.orchestrator/**`); `fullstack-developer` executes. Model pairing lives in subagent frontmatter. |
+| `/boost` (implement → challenge → fix → re-verify) | Boost pipeline in the Orchestrator prompt | One concrete check first (repro/benchmark/edge list), challenger subagent different from the coder, max 2 rounds, orchestrator spot-check. |
+| `/swarm` (coordinator + shared board + verifier) | Swarm-like mode | Parallel workers on disjoint scopes, board = `.orchestrator/<run>/02-progress.md` (single writer), sequential integration, final verifier pass. |
+| Dynamic Workflows (same steps over many items) | Workflow mode | Identical brief template per item, structured one-line result per item, fan-in table on the board. |
+| `/teamwork` (scoping interview → milestones → adversarial gates) | Teamwork mode | Phase-1 scoping with a Proceed gate, milestone gates, fresh-context handoffs via artifacts, integrity levels (`development`/`strict`). |
+| Artifacts (plan / progress / walkthrough) | `.orchestrator/<run>/*.md` + localhost viewer | Markdown artifacts the user can steer; `serve` renders them at 127.0.0.1. |
+| Worktrees per worker | `orchestrator.py worktree` | Per-task branch + `.orchestrator-worktrees/<run>/<task>`; dirty worktrees refuse removal; merge is a single-owner sequential step. |
+
+## Adaptations and limits
+
+- **No artifact cards UI.** Antigravity renders interactive artifact
+  cards; OpenCode previews Markdown files, and `serve` adds a small
+  localhost board/artifact viewer as the substitute.
+- **No peer-to-peer worker messaging.** Workers report to the
+  orchestrator; the board file is the shared state, written by one
+  writer to avoid concurrent-edit conflicts. Each worker owns its
+  `reports/<task>.md` and `scratch/<task>/` instead.
+- **No automatic worktree spawn.** OpenCode subagents share the
+  workspace; isolation is created explicitly through the helper CLI
+  before spawning parallel coders, and only when committing to the task
+  branch is authorized. Otherwise execution falls back to sequential.
+- **No in-session model switching.** Planner/executor pairing is
+  configured per subagent frontmatter (`model:`); the primary inherits
+  the session model chosen by the user.
+- **Trust model is prompt + permissions.** The hard boundary is the
+  V2 permission list (edit/shell deny, artifact allowlist). Everything
+  else is disciplined prompting: briefs must be self-contained because
+  subagents start with fresh context.

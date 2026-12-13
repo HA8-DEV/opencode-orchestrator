@@ -1,0 +1,613 @@
+#!/usr/bin/env python3
+"""Local Antigravity-style orchestration helpers for OpenCode.
+
+Subcommands:
+  init      Scaffold an artifact run under .orchestrator/<run>/
+  record    Write one worker report and upsert its board row
+  worktree  Create/list/remove per-task git worktrees
+  serve     Localhost artifact viewer (board + markdown artifacts)
+
+Only stdlib is used. The viewer binds to 127.0.0.1 by default and only
+exposes .orchestrator artifacts of the selected repository.
+"""
+
+import argparse
+import html
+import re
+import subprocess
+import sys
+import unicodedata
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, quote, unquote, urlparse
+
+ARTIFACT_FILES = (
+    "00-request.md",
+    "01-implementation-plan.md",
+    "02-progress.md",
+    "03-walkthrough.md",
+)
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+
+
+# --------------------------------------------------------------------------
+# small helpers
+# --------------------------------------------------------------------------
+
+def slugify(text, fallback="run"):
+    ascii_text = (
+        unicodedata.normalize("NFKD", text)
+        .encode("ascii", "ignore")
+        .decode("ascii")
+    )
+    slug = re.sub(r"[^a-zA-Z0-9]+", "-", ascii_text).strip("-").lower()[:48]
+    return slug.strip("-") or fallback
+
+
+def validate_name(value, label):
+    if not NAME_RE.fullmatch(value) or ".." in value:
+        raise SystemExit(f"ERROR: invalid {label}: {value!r}")
+    return value
+
+
+def git_text(repo, *args, check=True):
+    proc = subprocess.run(
+        ["git", *args], cwd=str(repo), text=True, capture_output=True
+    )
+    if check and proc.returncode != 0:
+        raise SystemExit(
+            f"ERROR: git {' '.join(args)} failed:\n{proc.stdout}{proc.stderr}"
+        )
+    return proc
+
+
+def repo_root(path):
+    """Git top-level if inside a repo, otherwise the resolved path."""
+    proc = subprocess.run(
+        ["git", "rev-parse", "--show-toplevel"],
+        cwd=str(Path(path).resolve()),
+        text=True,
+        capture_output=True,
+    )
+    if proc.returncode == 0 and proc.stdout.strip():
+        return Path(proc.stdout.strip()).resolve()
+    return Path(path).resolve()
+
+
+def orchestrator_root(repo):
+    return repo_root(repo) / ".orchestrator"
+
+
+def locate_run(repo, run):
+    base = orchestrator_root(repo).resolve()
+    run_dir = (base / validate_name(run, "run")).resolve()
+    if run_dir.parent != base or not run_dir.is_dir():
+        raise SystemExit(f"ERROR: run not found: {run_dir}")
+    return run_dir
+
+
+def clean_cell(value):
+    text = " ".join(str(value or "").split()).replace("|", "/").strip()
+    return text or "-"
+
+
+# --------------------------------------------------------------------------
+# init: artifact scaffold
+# --------------------------------------------------------------------------
+
+REQUEST_TEMPLATE = """# Request — {title}
+
+- Created: {created}
+- Integrity: development
+
+## Goal
+
+TODO: one observable outcome.
+
+## Non-goals
+
+TODO.
+
+## Context / constraints
+
+TODO.
+
+## Acceptance criteria and verification
+
+| # | Requirement | Verification (exact check) |
+|---|---|---|
+| R1 | TODO | TODO |
+
+## Assumptions / open questions
+
+TODO.
+"""
+
+PLAN_TEMPLATE = """# Implementation plan — {title}
+
+## Milestones
+
+| # | Milestone | Tasks | Depends on | Gate |
+|---|---|---|---|---|
+| M1 | TODO | T1 | - | reviewer + tester |
+
+## Tasks and file ownership
+
+| Task | Owner agent | Owned files/dirs | Depends on | Acceptance |
+|---|---|---|---|---|
+| T1 | fullstack-developer | TODO | - | TODO |
+
+## Risks / rollback
+
+TODO.
+"""
+
+PROGRESS_TEMPLATE = """# Progress board — {title}
+
+Single writer: orchestrator. Workers write reports/<task>.md instead.
+
+| Task | Owner | Status | Files | Evidence | Blocker |
+|---|---|---|---|---|---|
+"""
+
+WALKTHROUGH_TEMPLATE = """# Walkthrough — {title}
+
+Status: BLOCKED
+
+## Summary
+
+TODO.
+
+## Requirement → verification → result
+
+| Requirement | Verification | Result |
+|---|---|---|
+| R1 | TODO | TODO |
+
+## Risks / follow-ups
+
+TODO.
+"""
+
+
+def cmd_init(args):
+    root = repo_root(args.repo)
+    run = args.slug or (
+        datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + slugify(args.title)
+    )
+    validate_name(run, "run")
+    run_dir = orchestrator_root(root) / run
+    if run_dir.exists() and not args.force:
+        raise SystemExit(f"ERROR: run already exists: {run_dir} (use --force to reuse)")
+
+    created = datetime.now().astimezone().isoformat(timespec="seconds")
+    values = {"title": args.title, "created": created}
+    templates = {
+        "00-request.md": REQUEST_TEMPLATE,
+        "01-implementation-plan.md": PLAN_TEMPLATE,
+        "02-progress.md": PROGRESS_TEMPLATE,
+        "03-walkthrough.md": WALKTHROUGH_TEMPLATE,
+    }
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "reports").mkdir(exist_ok=True)
+    (run_dir / "scratch").mkdir(exist_ok=True)
+    for name, template in templates.items():
+        target = run_dir / name
+        if args.force and target.exists():
+            continue
+        target.write_text(template.format(**values), encoding="utf-8")
+
+    print(f"RUN={run}")
+    print(f"RUN_DIR={run_dir}")
+    print(f"BOARD={run_dir / '02-progress.md'}")
+    return 0
+
+
+# --------------------------------------------------------------------------
+# record: worker report + board upsert
+# --------------------------------------------------------------------------
+
+def upsert_board(run_dir, task, owner, status, files, evidence, blocker):
+    board = run_dir / "02-progress.md"
+    content = board.read_text(encoding="utf-8") if board.exists() else PROGRESS_TEMPLATE.format(
+        title=run_dir.name, created=""
+    )
+    row = (
+        f"| {clean_cell(task)} | {clean_cell(owner)} | {clean_cell(status)} "
+        f"| {clean_cell(files)} | {clean_cell(evidence)} | {clean_cell(blocker)} |"
+    )
+    lines = content.splitlines()
+    prefix = f"| {clean_cell(task)} |"
+    for idx, line in enumerate(lines):
+        if line.strip().startswith(prefix):
+            lines[idx] = row
+            break
+    else:
+        lines.append(row)
+    board.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+
+
+def cmd_record(args):
+    run_dir = locate_run(args.repo, args.run)
+    validate_name(args.task, "task")
+    report = run_dir / "reports" / f"{args.task}.md"
+    report.parent.mkdir(parents=True, exist_ok=True)
+    body = f"""# {args.task} — {args.owner}
+
+- Status: {args.status}
+- Files: {args.files or "-"}
+
+## Summary
+
+{args.summary or "TODO"}
+
+## Evidence
+
+{args.evidence or "-"}
+
+## Blocker / risks
+
+{args.blocker or "-"}
+"""
+    report.write_text(body, encoding="utf-8")
+    upsert_board(
+        run_dir, args.task, args.owner, args.status,
+        args.files, args.evidence, args.blocker,
+    )
+    print(f"REPORT={report}")
+    print(f"BOARD={run_dir / '02-progress.md'}")
+    return 0
+
+
+# --------------------------------------------------------------------------
+# worktree: per-task isolation
+# --------------------------------------------------------------------------
+
+def worktree_entries(root):
+    out = git_text(root, "worktree", "list", "--porcelain").stdout
+    entries = []
+    current = {}
+    for line in out.splitlines() + [""]:
+        if line.startswith("worktree "):
+            current = {"path": line[9:].strip()}
+        elif line.startswith("branch "):
+            current["branch"] = line[7:].strip()
+        elif line.startswith("HEAD "):
+            current["head"] = line[5:].strip()
+        elif not line and current:
+            entries.append(current)
+            current = {}
+    return entries
+
+
+def cmd_worktree_create(args):
+    root = repo_root(args.repo)
+    validate_name(args.run, "run")
+    validate_name(args.task, "task")
+    wt_path = (root / ".orchestrator-worktrees" / args.run / args.task).resolve()
+    branch = f"{args.branch_prefix}/{args.run}/{args.task}"
+
+    for entry in worktree_entries(root):
+        if Path(entry["path"]).resolve() == wt_path:
+            print(f"EXISTS=True")
+            print(f"WORKTREE={wt_path}")
+            print(f"BRANCH={branch}")
+            print(f"TASK={args.task}")
+            print(f"RUN={args.run}")
+            return 0
+    if wt_path.exists():
+        raise SystemExit(f"ERROR: destination exists but is not a registered worktree: {wt_path}")
+
+    branch_exists = (
+        git_text(root, "show-ref", "--verify", f"refs/heads/{branch}", check=False).returncode == 0
+    )
+    if branch_exists:
+        git_text(root, "worktree", "add", str(wt_path), branch)
+    else:
+        git_text(root, "worktree", "add", "-b", branch, str(wt_path), args.base)
+
+    print("EXISTS=False")
+    print(f"WORKTREE={wt_path}")
+    print(f"BRANCH={branch}")
+    print(f"TASK={args.task}")
+    print(f"RUN={args.run}")
+    return 0
+
+
+def cmd_worktree_list(args):
+    root = repo_root(args.repo)
+    prefix = str((root / ".orchestrator-worktrees").resolve())
+    if args.run:
+        validate_name(args.run, "run")
+        prefix = str((root / ".orchestrator-worktrees" / args.run).resolve())
+    for entry in worktree_entries(root):
+        path = str(Path(entry["path"]).resolve())
+        if path.startswith(prefix):
+            branch = entry.get("branch", "-").removeprefix("refs/heads/")
+            print(f"{branch}\t{entry.get('head', '-')}\t{path}")
+    return 0
+
+
+def cmd_worktree_remove(args):
+    root = repo_root(args.repo)
+    validate_name(args.run, "run")
+    validate_name(args.task, "task")
+    wt_path = (root / ".orchestrator-worktrees" / args.run / args.task).resolve()
+    branch = f"{args.branch_prefix}/{args.run}/{args.task}"
+
+    if not wt_path.exists():
+        raise SystemExit(f"ERROR: worktree not found: {wt_path}")
+    dirty = git_text(wt_path, "status", "--porcelain").stdout.strip()
+    if dirty and not args.force:
+        print(f"ERROR: worktree is dirty, refusing to remove: {wt_path}", file=sys.stderr)
+        print(dirty, file=sys.stderr)
+        return 2
+
+    cmd = ["worktree", "remove"] + (["--force"] if args.force else []) + [str(wt_path)]
+    git_text(root, *cmd)
+    print(f"REMOVED_WORKTREE={wt_path}")
+
+    if args.delete_branch:
+        flag = "-D" if args.force else "-d"
+        git_text(root, "branch", flag, branch)
+        print(f"DELETED_BRANCH={branch}")
+    return 0
+
+
+# --------------------------------------------------------------------------
+# serve: localhost artifact viewer
+# --------------------------------------------------------------------------
+
+def inline_md(text):
+    escaped = html.escape(text, quote=True)
+    escaped = re.sub(r"`([^`]+)`", r"<code>\1</code>", escaped)
+    escaped = re.sub(
+        r"\[([^\]]+)\]\((https?://[^\s)]+)\)",
+        r'<a href="\2" rel="noopener">\1</a>',
+        escaped,
+    )
+    escaped = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", escaped)
+    return escaped
+
+
+def render_markdown(text):
+    out, code, in_code, in_list = [], [], False, False
+
+    def close_list():
+        nonlocal in_list
+        if in_list:
+            out.append("</ul>")
+            in_list = False
+
+    for raw in text.splitlines():
+        line = raw.rstrip()
+        if line.strip().startswith("```"):
+            if in_code:
+                out.append("<pre><code>" + html.escape("\n".join(code)) + "</code></pre>")
+                code, in_code = [], False
+            else:
+                close_list()
+                in_code = True
+            continue
+        if in_code:
+            code.append(line)
+            continue
+        heading = re.match(r"^(#{1,6})\s+(.*)$", line)
+        if heading:
+            close_list()
+            level = len(heading.group(1))
+            out.append(f"<h{level}>{inline_md(heading.group(2))}</h{level}>")
+            continue
+        item = re.match(r"^\s*[-*]\s+(.*)$", line)
+        if item:
+            if not in_list:
+                out.append("<ul>")
+                in_list = True
+            out.append(f"<li>{inline_md(item.group(1))}</li>")
+            continue
+        close_list()
+        if line.strip() and not line.lstrip().startswith("|"):
+            out.append(f"<p>{inline_md(line.strip())}</p>")
+        elif line.lstrip().startswith("|"):
+            out.append(f"<p class='table-row'>{inline_md(line.strip())}</p>")
+    if in_code:
+        out.append("<pre><code>" + html.escape("\n".join(code)) + "</code></pre>")
+    close_list()
+    return "\n".join(out)
+
+
+PAGE_CSS = """
+body{font-family:system-ui,sans-serif;margin:2rem auto;max-width:900px;padding:0 1rem;line-height:1.55;background:#0d1117;color:#e6edf3}
+a{color:#58a6ff} pre{background:#161b22;padding:1rem;overflow:auto;border-radius:8px}
+code{background:#161b22;padding:.1rem .3rem;border-radius:4px} pre code{padding:0}
+.table-row{font-family:ui-monospace,monospace;font-size:.85em;white-space:pre-wrap}
+li{margin:.2rem 0} .crumb{opacity:.75;font-size:.9em}
+"""
+
+
+def page_html(title, body):
+    return (
+        "<!doctype html><html><head><meta charset='utf-8'>"
+        f"<title>{html.escape(title)}</title><style>{PAGE_CSS}</style></head>"
+        f"<body>{body}</body></html>"
+    )
+
+
+def safe_artifact_file(run_dir, rel):
+    if rel in ARTIFACT_FILES:
+        candidate = (run_dir / rel).resolve()
+    elif rel.startswith("reports/") and rel.endswith(".md"):
+        candidate = (run_dir / rel).resolve()
+    else:
+        return None
+    if not candidate.is_relative_to(run_dir.resolve()) or not candidate.is_file():
+        return None
+    return candidate
+
+
+def make_handler(orch_root):
+    orch_root = orch_root.resolve()
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, fmt, *args):  # keep console clean
+            pass
+
+        def send_bytes(self, data, content_type="text/html; charset=utf-8", status=200):
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def send_page(self, title, body, status=200):
+            self.send_bytes(page_html(title, body).encode("utf-8"), status=status)
+
+        def do_GET(self):
+            parsed = urlparse(self.path)
+            path = unquote(parsed.path)
+            query = parse_qs(parsed.query)
+            parts = [p for p in path.split("/") if p]
+
+            if not parts:
+                items = []
+                if orch_root.is_dir():
+                    runs = sorted(
+                        (p for p in orch_root.iterdir() if p.is_dir()),
+                        key=lambda p: p.name,
+                        reverse=True,
+                    )
+                    for run in runs:
+                        items.append(
+                            f"<li><a href='/run/{quote(run.name)}/'>{html.escape(run.name)}</a></li>"
+                        )
+                body = "<h1>Orchestrator artifacts</h1><ul>" + "".join(items) + "</ul>"
+                if not items:
+                    body += "<p>No runs yet. Create one with: orchestrator.py init</p>"
+                return self.send_page("Orchestrator artifacts", body)
+
+            if parts[0] != "run" or len(parts) < 2:
+                return self.send_page("Not found", "<h1>404</h1>", status=404)
+
+            run_name = validate_name(parts[1], "run") if NAME_RE.fullmatch(parts[1] or "") else None
+            if not run_name:
+                return self.send_page("Not found", "<h1>404</h1>", status=404)
+            run_dir = (orch_root / run_name).resolve()
+            if run_dir.parent != orch_root or not run_dir.is_dir():
+                return self.send_page("Not found", "<h1>404</h1>", status=404)
+
+            if len(parts) == 2:
+                links = []
+                for name in ARTIFACT_FILES:
+                    if (run_dir / name).is_file():
+                        links.append(f"<li><a href='{quote(name)}'>{html.escape(name)}</a></li>")
+                reports = run_dir / "reports"
+                if reports.is_dir():
+                    for rep in sorted(reports.glob("*.md")):
+                        rel = f"reports/{rep.name}"
+                        links.append(f"<li><a href='{quote(rel)}'>{html.escape(rel)}</a></li>")
+                board = run_dir / "02-progress.md"
+                board_html = (
+                    render_markdown(board.read_text(encoding="utf-8", errors="replace"))
+                    if board.is_file()
+                    else "<p>No progress board yet.</p>"
+                )
+                body = (
+                    f"<p class='crumb'><a href='/'>runs</a> / {html.escape(run_name)}</p>"
+                    f"<h1>{html.escape(run_name)}</h1>"
+                    f"<ul>{''.join(links)}</ul><hr>{board_html}"
+                )
+                return self.send_page(run_name, body)
+
+            rel = "/".join(parts[2:])
+            target = safe_artifact_file(run_dir, rel)
+            if target is None:
+                return self.send_page("Not found", "<h1>404</h1>", status=404)
+            content = target.read_text(encoding="utf-8", errors="replace")
+            if query.get("raw"):
+                return self.send_bytes(
+                    content.encode("utf-8"), "text/plain; charset=utf-8"
+                )
+            body = (
+                f"<p class='crumb'><a href='/run/{quote(run_name)}/'>{html.escape(run_name)}</a>"
+                f" / {html.escape(rel)} · <a href='?raw=1'>raw</a></p>"
+                + render_markdown(content)
+            )
+            return self.send_page(rel, body)
+
+    return Handler
+
+
+def cmd_serve(args):
+    root = repo_root(args.repo)
+    orch_root = orchestrator_root(root)
+    orch_root.mkdir(parents=True, exist_ok=True)
+    server = ThreadingHTTPServer((args.host, args.port), make_handler(orch_root))
+    print(f"ARTIFACT_VIEWER=http://{args.host}:{args.port}/", flush=True)
+    print(f"ARTIFACT_ROOT={orch_root}", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+# --------------------------------------------------------------------------
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_init = sub.add_parser("init", help="scaffold an artifact run")
+    p_init.add_argument("--repo", default=".")
+    p_init.add_argument("--title", required=True)
+    p_init.add_argument("--slug")
+    p_init.add_argument("--force", action="store_true")
+    p_init.set_defaults(func=cmd_init)
+
+    p_record = sub.add_parser("record", help="write worker report + update board")
+    p_record.add_argument("--repo", default=".")
+    p_record.add_argument("--run", required=True)
+    p_record.add_argument("--task", required=True)
+    p_record.add_argument("--owner", required=True)
+    p_record.add_argument("--status", required=True)
+    p_record.add_argument("--summary", default="")
+    p_record.add_argument("--files", default="")
+    p_record.add_argument("--evidence", default="")
+    p_record.add_argument("--blocker", default="")
+    p_record.set_defaults(func=cmd_record)
+
+    p_wt = sub.add_parser("worktree", help="per-task git worktree management")
+    wt_sub = p_wt.add_subparsers(dest="wt_command", required=True)
+    p_create = wt_sub.add_parser("create")
+    p_create.add_argument("--repo", default=".")
+    p_create.add_argument("--run", required=True)
+    p_create.add_argument("--task", required=True)
+    p_create.add_argument("--base", default="HEAD")
+    p_create.add_argument("--branch-prefix", default="orchestrator")
+    p_create.set_defaults(func=cmd_worktree_create)
+    p_list = wt_sub.add_parser("list")
+    p_list.add_argument("--repo", default=".")
+    p_list.add_argument("--run")
+    p_list.set_defaults(func=cmd_worktree_list)
+    p_remove = wt_sub.add_parser("remove")
+    p_remove.add_argument("--repo", default=".")
+    p_remove.add_argument("--run", required=True)
+    p_remove.add_argument("--task", required=True)
+    p_remove.add_argument("--branch-prefix", default="orchestrator")
+    p_remove.add_argument("--force", action="store_true")
+    p_remove.add_argument("--delete-branch", action="store_true")
+    p_remove.set_defaults(func=cmd_worktree_remove)
+
+    p_serve = sub.add_parser("serve", help="localhost artifact viewer")
+    p_serve.add_argument("--repo", default=".")
+    p_serve.add_argument("--host", default="127.0.0.1")
+    p_serve.add_argument("--port", type=int, default=8765)
+    p_serve.set_defaults(func=cmd_serve)
+
+    args = parser.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

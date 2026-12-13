@@ -1,0 +1,6 @@
+__pycache__/
+*.py[cod]
+.orchestrator/
+.orchestrator-worktrees/
+*.bak-*
+.DS_Store

@@ -1,0 +1,138 @@
+# opencode-orchestrator
+
+> Một primary agent cho OpenCode tự chia việc, giao cho subagent, theo dõi qua artifact và kiểm chứng — theo mẫu Antigravity Orchestrator, không cần plugin swarm nặng.
+
+![License](https://img.shields.io/badge/license-MIT-blue)
+![Python](https://img.shields.io/badge/python-3.9%2B-blue)
+![OpenCode](https://img.shields.io/badge/OpenCode-2.x-black)
+
+[English](#english) · [Tiếng Việt](#tiếng-việt)
+
+## English
+
+An **Antigravity-style orchestrator for OpenCode**, built from plain agent
+Markdown files plus a small stdlib-only Python helper. No plugin, no
+database, no daemon: the main agent is forbidden from editing code itself
+(`edit`/`shell` denied, except its own `.orchestrator/**` artifacts) and
+must delegate every change to specialist subagents, coordinate parallel
+work safely, and verify results before reporting done.
+
+### Features
+
+- **Pattern selection** — Direct, Orchestrated, Boost (deep bug),
+  Swarm-like (breadth), Workflow (repeatable fan-out/fan-in), Teamwork
+  (long, multi-milestone) chosen from the shape of the request.
+- **Reviewable artifacts** — per-run `00-request.md`,
+  `01-implementation-plan.md`, `02-progress.md` (shared board),
+  `03-walkthrough.md`, plus a worker-owned `reports/<task>.md`.
+- **Local helper CLI** (`orchestrator.py`): scaffold runs, record worker
+  reports/board rows, manage per-task **git worktrees**, and serve a
+  **localhost artifact viewer**.
+- **Conflict-safe parallelism** — exclusive file ownership, sequential
+  integration points, optional worktree isolation per worker.
+- **Adversarial verification** — coder self-check → independent review →
+  independent test run → findings sent back to the coder (max 2 rounds),
+  with an integrity level (`development`/`strict`).
+- **Planner/executor model pairing** — `planner`/`code-reviewer` use
+  `opencode/big-pickle`, `fullstack-developer` uses
+  `opencode/deepseek-v4.1-flash-free`, `tester` uses
+  `opencode/mimo-v2.6-flash-free` (edit those frontmatter lines to your
+  own models, or delete them to inherit the session model).
+
+### Install
+
+Requirements: OpenCode 2.x with access to the models above (or edit the
+`model:` lines first), Python 3.9+ for the helper, git for worktrees.
+
+```bash
+git clone https://github.com/<you>/opencode-orchestrator.git
+cd opencode-orchestrator
+./install.sh            # Windows: .\install.ps1
+# or: python3 install.py --dry-run   (preview only)
+```
+
+The installer copies `agents/*.md` → `~/.config/opencode/agents/`,
+`scripts/orchestrator.py` → `~/.config/opencode/scripts/`, backs up any
+overwritten files, and sets `"default_agent": "orchestrator"` in your
+`opencode.json(c)`. Restart OpenCode and start a new session.
+
+Manual install works too: copy the two folders and set `default_agent`
+yourself.
+
+### Usage
+
+Just talk to the (default) Orchestrator normally, e.g.:
+
+```text
+Thêm tính năng đăng nhập bằng JWT có refresh token và test đầy đủ
+/boost sửa race condition trong session cache, phải có test tái hiện
+swarm: migrate 3 module độc lập sang ESM, mỗi module một worker
+teamwork: chuyển toàn bộ API từ Express sang Fastify kèm test suite
+kiểm tra mọi file trong docs/ theo checklist này, trả bảng pass/fail từng file
+```
+
+Helper CLI (usually run by the delegated `git-manager`, or by you):
+
+```bash
+python ~/.config/opencode/scripts/orchestrator.py init --repo . --title "My feature"
+python ~/.config/opencode/scripts/orchestrator.py record --repo . --run <run> \
+  --task T1 --owner fullstack-developer --status done \
+  --summary "..." --files "src/a.py" --evidence "pytest 3 passed"
+python ~/.config/opencode/scripts/orchestrator.py worktree create --repo . --run <run> --task T1
+python ~/.config/opencode/scripts/orchestrator.py worktree list   --repo . --run <run>
+python ~/.config/opencode/scripts/orchestrator.py worktree remove --repo . --run <run> --task T1 --delete-branch
+python ~/.config/opencode/scripts/orchestrator.py serve           --repo .   # http://127.0.0.1:8765/
+```
+
+### Uninstall
+
+```bash
+python install.py --uninstall
+```
+
+Removes the shipped agent files + helper and resets `default_agent` to
+`build`. Your projects' `.orchestrator/` data is not touched.
+
+### Project layout
+
+```text
+agents/            orchestrator + the subagents it routes to
+scripts/           orchestrator.py (init/record/worktree/serve)
+docs/ARCHITECTURE.md
+tests/             end-to-end tests for the helper and installer
+install.py/.sh/.ps1
+```
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how Antigravity's
+patterns map onto OpenCode and what is adapted vs. native.
+
+### Development
+
+```bash
+python tests/test_orchestrator_tool.py
+python tests/test_installer.py
+```
+
+## Tiếng Việt
+
+Cài xong, mở session mới là Orchestrator làm agent chính: nó không tự sửa
+code (quyền `edit`/`shell` bị khóa, trừ thư mục `.orchestrator/` của chính
+nó) mà tự chia việc cho `scout`, `fullstack-developer`, `code-reviewer`,
+`tester`, `debugger`…; việc song song được tách worktree riêng khi dùng
+git, và mọi kết quả đều qua review + test độc lập trước khi báo xong.
+
+Cài đặt nhanh (Windows):
+
+```powershell
+git clone https://github.com/<you>/opencode-orchestrator.git
+cd opencode-orchestrator
+.\install.ps1
+```
+
+Gỡ cài đặt: `python install.py --uninstall`. Muốn đổi model cho
+planner/executor/tester, sửa dòng `model:` đầu file agent tương ứng trong
+`~/.config/opencode/agent/` (hoặc xóa dòng đó để dùng chung model của session).
+
+## License
+
+MIT — see [LICENSE](LICENSE).

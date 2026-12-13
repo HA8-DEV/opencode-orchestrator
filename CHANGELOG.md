@@ -1,0 +1,28 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [1.0.0] - 2026-12-14
+
+### Added
+
+- `orchestrator` primary agent (Antigravity-style): pattern selection
+  (Direct / Orchestrated / Boost / Swarm-like / Workflow / Teamwork),
+  artifact-based planning with approval gates, exclusive file ownership,
+  async subagent coordination and adversarial verification. Hard
+  permission boundary: `edit`/`shell` denied except `.orchestrator/**`
+  artifacts.
+- Bundled subagents the orchestrator routes to (`scout`, `planner`,
+  `fullstack-developer`, `code-reviewer`, `tester`, `debugger`,
+  specialists, codebase-memory agents), with planner/executor model pairing.
+- `scripts/orchestrator.py` helper CLI (stdlib only):
+  - `init` — scaffold a `.orchestrator/<run>/` artifact run
+  - `record` — worker report + shared board upsert
+  - `worktree create|list|remove` — per-task git worktree isolation
+  - `serve` — localhost artifact viewer
+- Cross-platform installer (`install.py`, `install.sh`, `install.ps1`)
+  with backup-on-overwrite, `--dry-run` and `--uninstall`.
+- End-to-end tests for the helper CLI and installer (Windows + Ubuntu CI).
