@@ -45,7 +45,7 @@ Requirements: OpenCode 2.x with access to the models above (or edit the
 `model:` lines first), Python 3.9+ for the helper, git for worktrees.
 
 ```bash
-git clone https://github.com/<you>/opencode-orchestrator.git
+git clone https://github.com/HA8-DEV/opencode-orchestrator.git
 cd opencode-orchestrator
 ./install.sh            # Windows: .\install.ps1
 # or: python3 install.py --dry-run   (preview only)
@@ -124,14 +124,14 @@ git, và mọi kết quả đều qua review + test độc lập trước khi b�
 Cài đặt nhanh (Windows):
 
 ```powershell
-git clone https://github.com/<you>/opencode-orchestrator.git
+git clone https://github.com/HA8-DEV/opencode-orchestrator.git
 cd opencode-orchestrator
 .\install.ps1
 ```
 
 Gỡ cài đặt: `python install.py --uninstall`. Muốn đổi model cho
 planner/executor/tester, sửa dòng `model:` đầu file agent tương ứng trong
-`~/.config/opencode/agent/` (hoặc xóa dòng đó để dùng chung model của session).
+`~/.config/opencode/agents/` (hoặc xóa dòng đó để dùng chung model của session).
 
 ## License
 

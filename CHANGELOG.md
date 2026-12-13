@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Ignore local `.opencode/` session state in git.
+- README: replace `<you>` clone URL placeholder with the actual repo
+  owner, and fix the installed-agents path (`agents/`, not `agent/`) in
+  the Vietnamese section.
+
 ## [1.0.0] - 2026-12-14
 
 ### Added
