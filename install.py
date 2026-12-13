@@ -5,20 +5,31 @@ Copies agents/*.md to <config>/agents/ and scripts/orchestrator.py to
 <config>/scripts/, then sets "default_agent": "orchestrator" in your
 opencode.json(c). Existing files are backed up before being overwritten.
 
+Update behaviour:
+  * A manifest (<config>/.opencode-orchestrator-manifest.json) records the
+    files this installer placed, so updating prunes agents that older
+    versions shipped but newer ones no longer do (backed up first).
+    Your own agent files are never touched.
+  * Uninstall removes identical-to-shipped files outright, but locally
+    modified files are preserved as .bak-* backups instead of deleted.
+
 Usage:
     python install.py [--config-dir PATH] [--dry-run] [--uninstall]
 """
 
 import argparse
+import json
 import os
 import re
 import shutil
+import stat
 import sys
 from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-DEFAULT_PATTERN = re.compile(r'("default_agent"\s*:\s*")[^"]*(")')
+DEFAULT_PATTERN = re.compile(r'("default_agent"\s*:\s*")([^"]*)(")')
+MANIFEST_NAME = ".opencode-orchestrator-manifest.json"
 
 
 def default_config_dir():
@@ -35,8 +46,19 @@ def stamp():
     return datetime.now().strftime("%Y%m%d%H%M%S")
 
 
+def make_writable(path):
+    try:
+        os.chmod(path, stat.S_IRWXU)
+    except OSError:
+        pass
+
+
 def backup_file(path, dry_run):
     backup = path.with_name(f"{path.name}.bak-{stamp()}")
+    counter = 1
+    while backup.exists():
+        backup = path.with_name(f"{path.name}.bak-{stamp()}-{counter}")
+        counter += 1
     if dry_run:
         print(f"  [dry-run] would back up {path} -> {backup}")
     else:
@@ -56,18 +78,30 @@ def copy_file(src, dst, dry_run):
         print(f"  [dry-run] would {verb}: {src} -> {dst}")
         return
     dst.parent.mkdir(parents=True, exist_ok=True)
+    make_writable(dst)
     shutil.copy2(src, dst)
     print(f"  {verb}: {dst}")
 
 
-def remove_file(path, dry_run):
-    if not path.exists():
+def retire_file(dst, src, dry_run):
+    """Remove an installed file without destroying local edits.
+
+    Files identical to the shipped source are simply removed. Modified
+    files (or files whose shipped source no longer exists) are backed
+    up first, so updates/uninstalls never silently lose local changes.
+    """
+    if not dst.exists():
         return
+    identical = src is not None and dst.read_bytes() == src.read_bytes()
     if dry_run:
-        print(f"  [dry-run] would remove: {path}")
+        verb = "would remove" if identical else "would back up and remove"
+        print(f"  [dry-run] {verb}: {dst}")
         return
-    path.unlink()
-    print(f"  removed: {path}")
+    if not identical:
+        backup_file(dst, dry_run=False)
+    make_writable(dst)
+    dst.unlink()
+    print(f"  {'removed' if identical else 'removed (backup kept)'}: {dst}")
 
 
 def pick_config_file(config_dir):
@@ -81,24 +115,47 @@ def pick_config_file(config_dir):
 
 
 def set_default_agent(config_path, value, dry_run):
+    minimal = '{\n  "default_agent": "%s"\n}\n' % value
     if not config_path.exists():
-        content = '{\n  "default_agent": "%s"\n}\n' % value
         if dry_run:
             print(f'  [dry-run] would create {config_path} with default_agent={value}')
             return
         config_path.parent.mkdir(parents=True, exist_ok=True)
-        config_path.write_text(content, encoding="utf-8")
+        config_path.write_text(minimal, encoding="utf-8")
         print(f"  created: {config_path} (default_agent={value})")
         return
 
     text = config_path.read_text(encoding="utf-8")
     if DEFAULT_PATTERN.search(text):
-        new_text = DEFAULT_PATTERN.sub(rf"\g<1>{value}\g<2>", text, count=1)
+        # Replace every occurrence: JSONC allows duplicate keys and
+        # parsers honour the last one, so fixing only the first could
+        # leave the effective value unchanged.
+        new_text = DEFAULT_PATTERN.sub(rf"\g<1>{value}\g<3>", text)
     else:
         brace = text.find("{")
         if brace == -1:
-            raise SystemExit(f"ERROR: no opening brace found in {config_path}")
-        new_text = text[: brace + 1] + f'\n  "default_agent": "{value}",' + text[brace + 1 :]
+            # Empty or comment-only file: start fresh instead of
+            # aborting the install halfway through.
+            if dry_run:
+                print(f'  [dry-run] would rewrite {config_path} with default_agent={value}')
+                return
+            if text.strip():
+                backup_file(config_path, dry_run=False)
+            make_writable(config_path)
+            config_path.write_text(minimal, encoding="utf-8")
+            print(f"  rewrote: {config_path} (default_agent={value})")
+            return
+        rest = text[brace + 1:].lstrip()
+        if rest.startswith("}"):
+            # Empty object: insert without a trailing comma so strict
+            # JSON (.json, not .jsonc) stays valid.
+            new_text = (
+                text[: brace + 1]
+                + f'\n  "default_agent": "{value}"\n'
+                + text[brace + 1:]
+            )
+        else:
+            new_text = text[: brace + 1] + f'\n  "default_agent": "{value}",' + text[brace + 1:]
 
     if new_text == text:
         print(f"  skip (default_agent already {value}): {config_path}")
@@ -107,12 +164,49 @@ def set_default_agent(config_path, value, dry_run):
     if dry_run:
         print(f"  [dry-run] would set default_agent={value} in {config_path}")
         return
+    make_writable(config_path)
     config_path.write_text(new_text, encoding="utf-8")
     print(f"  set default_agent={value}: {config_path}")
 
 
 def shipped_agents():
     return sorted((ROOT / "agents").glob("*.md"))
+
+
+def shipped_files():
+    """Relative paths (POSIX-style) of every file this installer ships."""
+    rel_paths = [f"agents/{src.name}" for src in shipped_agents()]
+    rel_paths.append("scripts/orchestrator.py")
+    return rel_paths
+
+
+def manifest_path(config_dir):
+    return config_dir / MANIFEST_NAME
+
+
+def read_manifest(config_dir):
+    path = manifest_path(config_dir)
+    if not path.exists():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    files = data.get("files") if isinstance(data, dict) else None
+    if not isinstance(files, list):
+        return []
+    return [entry for entry in files if isinstance(entry, str)]
+
+
+def write_manifest(config_dir, rel_paths, dry_run):
+    path = manifest_path(config_dir)
+    content = json.dumps({"version": 1, "files": sorted(rel_paths)}, indent=2) + "\n"
+    if dry_run:
+        print(f"  [dry-run] would write manifest: {path}")
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+    print(f"  manifest: {path}")
 
 
 def install(config_dir, dry_run):
@@ -124,21 +218,44 @@ def install(config_dir, dry_run):
         config_dir / "scripts" / "orchestrator.py",
         dry_run,
     )
+    rel_paths = shipped_files()
+    # Prune files a previous version shipped but this one no longer
+    # does (e.g. renamed agents) so stale copies cannot shadow current
+    # ones. Provenance comes from the old manifest; user-owned files
+    # are not listed there and are left alone.
+    for rel in read_manifest(config_dir):
+        if rel not in rel_paths:
+            retire_file(config_dir / rel, None, dry_run)
+    write_manifest(config_dir, rel_paths, dry_run)
     set_default_agent(pick_config_file(config_dir), "orchestrator", dry_run)
     print("Done. Restart OpenCode and start a new session (Orchestrator is the default agent).")
 
 
 def uninstall(config_dir, dry_run):
     print(f"Uninstalling from: {config_dir}")
-    for src in shipped_agents():
-        remove_file(config_dir / "agents" / src.name, dry_run)
-    remove_file(config_dir / "scripts" / "orchestrator.py", dry_run)
+    shipped = {f"agents/{src.name}": src for src in shipped_agents()}
+    shipped["scripts/orchestrator.py"] = ROOT / "scripts" / "orchestrator.py"
+    installed = read_manifest(config_dir) or sorted(shipped)
+    for rel in installed:
+        retire_file(config_dir / rel, shipped.get(rel), dry_run)
+    mpath = manifest_path(config_dir)
+    if mpath.exists():
+        if dry_run:
+            print(f"  [dry-run] would remove: {mpath}")
+        else:
+            make_writable(mpath)
+            mpath.unlink()
+            print(f"  removed: {mpath}")
     config_path = pick_config_file(config_dir)
     if config_path.exists():
         text = config_path.read_text(encoding="utf-8")
-        if '"default_agent": "orchestrator"' in text or '"default_agent":"orchestrator"' in text:
+        match = DEFAULT_PATTERN.search(text)
+        if match and match.group(2) == "orchestrator":
             set_default_agent(config_path, "build", dry_run)
-    print("Done. Restart OpenCode. Your project .orchestrator/ data was not touched.")
+    print(
+        "Done. Restart OpenCode. Locally modified files were preserved as "
+        ".bak-* backups; your project .orchestrator/ data was not touched."
+    )
 
 
 def main(argv=None):

@@ -1,3 +1,4 @@
+import json
 import pathlib
 import subprocess
 import sys
@@ -75,6 +76,86 @@ def main():
         text = (config / "opencode.json").read_text(encoding="utf-8")
         assert '"default_agent": "orchestrator"' in text
         assert '"tokyo-night"' in text
+
+    # empty config file must not abort the install halfway through
+    with tempfile.TemporaryDirectory(prefix="orchestrator-install-test3-") as tmp:
+        config = pathlib.Path(tmp) / "opencode"
+        config.mkdir(parents=True)
+        (config / "opencode.jsonc").write_text("", encoding="utf-8")
+        run_install(config)
+        data = json.loads((config / "opencode.jsonc").read_text(encoding="utf-8"))
+        assert data["default_agent"] == "orchestrator"
+
+    # inserting into an empty-object strict-JSON config keeps it valid JSON
+    with tempfile.TemporaryDirectory(prefix="orchestrator-install-test4-") as tmp:
+        config = pathlib.Path(tmp) / "opencode"
+        config.mkdir(parents=True)
+        (config / "opencode.json").write_text("{}", encoding="utf-8")
+        run_install(config)
+        data = json.loads((config / "opencode.json").read_text(encoding="utf-8"))
+        assert data["default_agent"] == "orchestrator"
+
+    # duplicate default_agent keys are all updated (parsers honour the last)
+    with tempfile.TemporaryDirectory(prefix="orchestrator-install-test5-") as tmp:
+        config = pathlib.Path(tmp) / "opencode"
+        config.mkdir(parents=True)
+        (config / "opencode.jsonc").write_text(
+            '{"default_agent": "build", "default_agent"  :\t"build"}\n',
+            encoding="utf-8",
+        )
+        run_install(config)
+        text = (config / "opencode.jsonc").read_text(encoding="utf-8")
+        assert text.count('"orchestrator"') == 2, text
+        assert '"build"' not in text, text
+
+    # uninstall preserves locally modified files as backups, removes the
+    # rest, and resets default_agent even with whitespace-variant spacing
+    with tempfile.TemporaryDirectory(prefix="orchestrator-install-test6-") as tmp:
+        config = pathlib.Path(tmp) / "opencode"
+        config.mkdir(parents=True)
+        run_install(config)
+        planner = config / "agents" / "planner.md"
+        planner.write_text(planner.read_text(encoding="utf-8") + "\nLOCAL EDIT\n", encoding="utf-8")
+        cfg = config / "opencode.jsonc"
+        cfg.write_text(
+            cfg.read_text(encoding="utf-8").replace(
+                '"default_agent": "orchestrator"', '"default_agent"  :  "orchestrator"'
+            ),
+            encoding="utf-8",
+        )
+        run_install(config, "--uninstall")
+        assert not planner.exists()
+        backups = list((config / "agents").glob("planner.md.bak-*"))
+        assert backups and "LOCAL EDIT" in backups[0].read_text(encoding="utf-8")
+        assert not (config / "agents" / "orchestrator.md").exists()
+        assert not (config / ".opencode-orchestrator-manifest.json").exists()
+        assert '"build"' in cfg.read_text(encoding="utf-8")
+
+    # updating prunes agents shipped by older versions (backed up first),
+    # while user-owned agents absent from the manifest survive untouched
+    with tempfile.TemporaryDirectory(prefix="orchestrator-install-test7-") as tmp:
+        config = pathlib.Path(tmp) / "opencode"
+        config.mkdir(parents=True)
+        run_install(config)
+        manifest = config / ".opencode-orchestrator-manifest.json"
+        assert manifest.is_file(), "install must write a manifest"
+        stale = config / "agents" / "removed-agent.md"
+        stale.write_text("stale\n", encoding="utf-8")
+        mine = config / "agents" / "my-own-agent.md"
+        mine.write_text("mine\n", encoding="utf-8")
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        data["files"].append("agents/removed-agent.md")
+        manifest.write_text(json.dumps(data), encoding="utf-8")
+
+        run_install(config, "--dry-run")
+        assert stale.is_file(), "dry-run update must not prune"
+
+        run_install(config)
+        assert not stale.exists(), "stale shipped agent must be pruned"
+        assert list((config / "agents").glob("removed-agent.md.bak-*"))
+        assert mine.is_file()
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        assert "agents/removed-agent.md" not in data["files"]
 
     print("ALL_TESTS_OK=True")
 

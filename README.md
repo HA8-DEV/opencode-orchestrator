@@ -56,6 +56,12 @@ The installer copies `agents/*.md` → `~/.config/opencode/agents/`,
 overwritten files, and sets `"default_agent": "orchestrator"` in your
 `opencode.json(c)`. Restart OpenCode and start a new session.
 
+To update later, just re-run the installer: locally edited files are
+backed up before overwrite, and agents removed in newer versions are
+backed up and pruned (tracked via a manifest in your config dir).
+Uninstall likewise preserves your edits as `.bak-*` backups instead of
+deleting them; your own agent files are never touched.
+
 Manual install works too: copy the two folders and set `default_agent`
 yourself.
 

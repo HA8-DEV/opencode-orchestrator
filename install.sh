@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-exec python3 install.py "$@"
+if command -v python3 >/dev/null 2>&1; then
+    exec python3 install.py "$@"
+else
+    exec python install.py "$@"
+fi

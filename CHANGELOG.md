@@ -11,9 +11,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - CI: bump `actions/checkout` v4 → v7 and `actions/setup-python` v5 → v7
   (drops the Node 20 deprecation warning).
+- Installer writes a manifest (`.opencode-orchestrator-manifest.json`) of
+  shipped files; updating prunes agents that older versions shipped but
+  newer ones removed (backed up first). User-owned agent files are never
+  touched.
 
 ### Fixed
 
+- Uninstall no longer deletes locally modified installed files: they are
+  preserved as `.bak-*` backups (previously deleted outright).
+- Installer no longer aborts midway on an empty or comment-only config
+  file; inserting `default_agent` into an empty `{}` object keeps strict
+  JSON (`.json`) valid; duplicate `default_agent` keys are all updated;
+  uninstall resets `default_agent` regardless of spacing variants.
+- `install.sh` falls back to `python` when `python3` is unavailable.
 - Ignore local `.opencode/` session state in git.
 - README: replace `<you>` clone URL placeholder with the actual repo
   owner, and fix the installed-agents path (`agents/`, not `agent/`) in
