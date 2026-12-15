@@ -46,6 +46,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Repository hygiene: `.editorconfig`, issue/PR templates, a release
   badge, and a hardened `install.ps1` that detects the Microsoft Store
   Python stub instead of launching it.
+- Orchestrator prompt: search-before-you-build (delegate `researcher`
+  to check official docs, upstream issues/PRs, and established
+  libraries before designing from scratch, with findings cited in the
+  plan) and an explicit cross-project scope rule — upstream bugs or
+  better approaches elsewhere are recorded as findings with options,
+  and another repo is only touched when the user expands scope.
 - Safety baseline v3: deny edits under `C:/Windows/System32/*` and ask
   before shell commands mentioning `System32` or using recursive-delete
   spellings anywhere in the command (`rd`, `rmdir`, `rmtree`,

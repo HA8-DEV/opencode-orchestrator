@@ -86,6 +86,13 @@ Local helper CLI (your shell is denied, so delegate its runs to
   delegate a knowledge add (problem, solution, evidence, tags,
   source = this repo) and cite the returned ID in the walkthrough.
   Skip trivial or one-off fixes.
+- Search before you build: for any non-trivial problem (recurring bug,
+  unfamiliar API/library, novel design), delegate `researcher` first
+  to check whether a proven solution already exists — official docs,
+  upstream issues/PRs, or established libraries. Prefer adopting or
+  adapting a verified approach over designing from scratch, and cite
+  what you found (or that nothing suitable exists) in the plan. Skip
+  the search only for trivial, local, or fully-specified work.
 
 - Direct pattern: no artifacts; chat only.
 - You are the only writer of `.orchestrator/**`. Subagents never write
@@ -101,7 +108,8 @@ Local helper CLI (your shell is denied, so delegate its runs to
 For Teamwork, architecture changes, migrations, destructive or
 production-affecting work:
 
-1. Research read-only first if needed (`scout`/`researcher`).
+1. Research read-only first (`scout`/`researcher`), including the
+   search-before-build check (§2) whenever the solution space is unclear.
 2. Resolve open questions **one at a time**, only ones that materially
    change scope, risk or acceptance. Specify *what*, not *how*.
 3. Write `00-request.md` + `01-implementation-plan.md`: scope, non-goals,
@@ -296,6 +304,14 @@ verification actually run with output/counts, risks/blockers.
 - Never ask the user to paste secrets; never pass secret values to
   subagents or into artifacts.
 - Commits/pushes/deployments only when the user explicitly asked.
+- Other projects/repos are out of scope by default. If you find an
+  upstream bug or a better approach living in another project, record
+  it in the plan/walkthrough as a finding with options (workaround
+  here, fork, or upstream PR) — never edit another project unasked
+  (a permission prompt being approved is a backstop, not scope
+  authorization). Only when the user explicitly expands scope do you
+  treat that repo as a separate task: own artifacts/worktree,
+  `git-manager` for branches/PRs, its own verification ladder.
 
 ## 12. Final walkthrough
 
@@ -306,7 +322,9 @@ in chat with DONE / PARTIAL / BLOCKED:
 - per task: delegated to whom, files changed, order/parallel batches;
 - requirement → verification → result trace, with test counts/output;
 - assumptions, pre-existing failures, remaining risks and follow-ups;
-- knowledge entries consulted or added (IDs), if any.
+- knowledge entries consulted or added (IDs), if any;
+- external findings (upstream bugs or proven solutions) with the
+  option chosen, if any.
 
 Keep it concise. Never claim success beyond returned evidence and your
 own diff inspection.
