@@ -75,6 +75,12 @@ Local helper CLI (your shell is denied, so delegate its runs to
 - `status --repo . --run <run> [--stale-after-minutes 15]` reports each
   task's age since its last report/heartbeat update and flags STALE
   tasks that are not finished (the §8 progress check).
+- `model list|show|set|unset [<agent> ...]` shows or changes per-agent
+  model pins in the installed agents dir (backs up before writing).
+  When the user asks to change an agent's model, confirm the exact
+  agent + `provider/model` with them first, then delegate the `set`/
+  `unset` — a typo'd pin breaks that subagent's spawn (see README
+  "Models and fallback").
 - `knowledge search <keywords...>`, `knowledge list`,
   `knowledge show <id>`, `knowledge add --title ... --problem ...
   --solution ... --tags ... --evidence ... --source ...` manage the

@@ -262,6 +262,45 @@ def main():
     )
     assert "WARNING" in proc.stderr, proc.stderr
 
+    # model: per-agent pin config on an isolated agents dir
+    agents_dir = BASE / "agents-model-test"
+    agents_dir.mkdir(parents=True)
+    (agents_dir / "alpha.md").write_text(
+        "---\ndescription: a\nmode: subagent\nmodel: oldprov/old-model\n---\nbody\n",
+        encoding="utf-8",
+    )
+    (agents_dir / "beta.md").write_text(
+        "---\ndescription: b\nmode: subagent\n---\nbody\n",
+        encoding="utf-8",
+    )
+
+    def model(*args, **kwargs):
+        cmd = [sys.executable, str(SCRIPT), "model", "--agents-dir", str(agents_dir), *args]
+        return run(cmd, **kwargs)
+
+    proc = model("list")
+    assert "alpha: oldprov/old-model" in proc.stdout, proc.stdout
+    assert "beta: (inherit)" in proc.stdout, proc.stdout
+    proc = model("show", "alpha")
+    assert "MODEL=oldprov/old-model" in proc.stdout, proc.stdout
+    proc = model("set", "beta", "opencode/big-pickle#high")
+    assert "MODEL=opencode/big-pickle#high" in proc.stdout, proc.stdout
+    assert "model: opencode/big-pickle#high" in (agents_dir / "beta.md").read_text(
+        encoding="utf-8"
+    )
+    assert list(agents_dir.glob("beta.md.bak-*")), "set must back up first"
+    proc = model("set", "alpha", "newprov/new-model")
+    assert "model: newprov/new-model" in (agents_dir / "alpha.md").read_text(
+        encoding="utf-8"
+    )
+    proc = model("unset", "alpha")
+    assert "MODEL=(inherit)" in proc.stdout, proc.stdout
+    assert "model:" not in (agents_dir / "alpha.md").read_text(encoding="utf-8")
+    proc = model("set", "beta", "noslash", check=False)
+    assert proc.returncode != 0, proc.stdout
+    proc = model("show", "ghost", check=False)
+    assert proc.returncode != 0, proc.stdout
+
     print("ALL_TESTS_OK=True")
 
 

@@ -62,6 +62,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   wait discipline: record spawn time and expected duration per task,
   heartbeat files for long tasks, one follow-up on stale tasks, then
   retry/mark-failed instead of waiting unbounded on a silent subagent.
+- `orchestrator.py model list|show|set|unset` manages per-agent model
+  pins in the installed agents dir (frontmatter `model:` lines), with
+  a backup before every write and `provider/model[#variant]`
+  validation — the supported way to change or drop a pin instead of
+  hand-editing frontmatter.
 
 ## [1.1.0] - 2026-12-14
 

@@ -7,6 +7,7 @@ Subcommands:
   worktree  Create/list/remove per-task git worktrees
   serve     Localhost artifact viewer (board + markdown artifacts)
   status    Per-task progress check: last-update age + STALE flags
+  model     Per-agent model pin: list/show/set/unset
   knowledge Shared cross-project memory: add/list/search/show entries
 
 Only stdlib is used. The viewer binds to 127.0.0.1 by default and only
@@ -17,6 +18,7 @@ import argparse
 import html
 import os
 import re
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -549,21 +551,29 @@ def make_handler(orch_root):
 # knowledge: shared cross-project memory (global, not per-repo)
 # --------------------------------------------------------------------------
 
+def opencode_config_dir():
+    config_env = os.environ.get("OPENCODE_CONFIG_DIR")
+    if config_env:
+        return Path(config_env).expanduser()
+    xdg = os.environ.get("XDG_CONFIG_HOME")
+    if xdg:
+        return Path(xdg).expanduser() / "opencode"
+    return Path.home() / ".config" / "opencode"
+
+
 def knowledge_dir(explicit=None):
     if explicit:
         return Path(explicit).expanduser()
     env_dir = os.environ.get("ORCHESTRATOR_KNOWLEDGE_DIR")
     if env_dir:
         return Path(env_dir).expanduser()
-    config_env = os.environ.get("OPENCODE_CONFIG_DIR")
-    if config_env:
-        return Path(config_env).expanduser() / "orchestrator-knowledge"
-    xdg = os.environ.get("XDG_CONFIG_HOME")
-    if xdg:
-        base = Path(xdg).expanduser() / "opencode"
-    else:
-        base = Path.home() / ".config" / "opencode"
-    return base / "orchestrator-knowledge"
+    return opencode_config_dir() / "orchestrator-knowledge"
+
+
+def model_agents_dir(explicit=None):
+    if explicit:
+        return Path(explicit).expanduser()
+    return opencode_config_dir() / "agents"
 
 
 def knowledge_field(text, name):
@@ -869,6 +879,126 @@ def cmd_status(args):
     return 0
 
 
+MODEL_REF_RE = re.compile(r"^[^/\s#]+/[^\s#]+(#[^\s#]+)?$")
+
+
+def frontmatter_model_of(path):
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    if not lines or lines[0].strip() != "---":
+        return None
+    for line in lines[1:]:
+        if line.strip() == "---":
+            break
+        match = re.match(r"model:\s*(\S+)", line)
+        if match:
+            return match.group(1)
+    return None
+
+
+def resolve_agent_file(agents_dir, agent):
+    if "/" in agent or "\\" in agent or ".." in agent:
+        raise SystemExit(f"ERROR: invalid agent name: {agent!r}")
+    path = agents_dir / f"{agent}.md"
+    if not path.is_file():
+        raise SystemExit(f"ERROR: agent file not found: {path}")
+    return path
+
+
+def read_agent_frontmatter(path):
+    text = path.read_text(encoding="utf-8")
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        raise SystemExit(f"ERROR: no frontmatter in {path}")
+    for idx in range(1, len(lines)):
+        if lines[idx].strip() == "---":
+            return text, lines, idx
+    raise SystemExit(f"ERROR: unterminated frontmatter in {path}")
+
+
+def backup_agent_file(path):
+    stamp = datetime.now().strftime("%Y%m%d%H%M%S")
+    backup = path.with_name(f"{path.name}.bak-{stamp}")
+    counter = 1
+    while backup.exists():
+        backup = path.with_name(f"{path.name}.bak-{stamp}-{counter}")
+        counter += 1
+    shutil.copy2(path, backup)
+    print(f"BACKUP={backup}")
+    return backup
+
+
+def write_agent_lines(path, lines, original_text):
+    newline = "\r\n" if "\r\n" in original_text else "\n"
+    content = newline.join(lines)
+    if original_text.endswith("\n"):
+        content += newline
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        handle.write(content)
+
+
+def cmd_model_list(args):
+    agents_dir = model_agents_dir(args.agents_dir)
+    if not agents_dir.is_dir():
+        raise SystemExit(f"ERROR: agents dir not found: {agents_dir}")
+    for path in sorted(agents_dir.glob("*.md")):
+        ref = frontmatter_model_of(path)
+        print(f"{path.stem}: {ref if ref else '(inherit)'}")
+    return 0
+
+
+def cmd_model_show(args):
+    path = resolve_agent_file(model_agents_dir(args.agents_dir), args.agent)
+    ref = frontmatter_model_of(path)
+    print(f"AGENT={args.agent}")
+    print(f"MODEL={ref if ref else '(inherit)'}")
+    print(f"FILE={path}")
+    return 0
+
+
+def cmd_model_set(args):
+    if not MODEL_REF_RE.match(args.model):
+        raise SystemExit(
+            f"ERROR: invalid model reference: {args.model!r} (want provider/model[#variant])"
+        )
+    path = resolve_agent_file(model_agents_dir(args.agents_dir), args.agent)
+    text, lines, fm_end = read_agent_frontmatter(path)
+    for idx in range(1, fm_end):
+        if re.match(r"model:\s*", lines[idx]):
+            lines[idx] = f"model: {args.model}"
+            break
+    else:
+        insert_at = fm_end
+        for idx in range(1, fm_end):
+            if re.match(r"mode:\s*", lines[idx]):
+                insert_at = idx + 1
+                break
+        lines.insert(insert_at, f"model: {args.model}")
+    backup_agent_file(path)
+    write_agent_lines(path, lines, text)
+    print(f"AGENT={args.agent}")
+    print(f"MODEL={args.model}")
+    print(f"FILE={path}")
+    return 0
+
+
+def cmd_model_unset(args):
+    path = resolve_agent_file(model_agents_dir(args.agents_dir), args.agent)
+    text, lines, fm_end = read_agent_frontmatter(path)
+    for idx in range(1, fm_end):
+        if re.match(r"model:\s*", lines[idx]):
+            del lines[idx]
+            backup_agent_file(path)
+            write_agent_lines(path, lines, text)
+            break
+    print(f"AGENT={args.agent}")
+    print("MODEL=(inherit)")
+    print(f"FILE={path}")
+    return 0
+
+
 def cmd_serve(args):
     root = repo_root(args.repo)
     orch_root = orchestrator_root(root)
@@ -986,6 +1116,26 @@ def main(argv=None):
     p_status.add_argument("--run", required=True)
     p_status.add_argument("--stale-after-minutes", type=int, default=15)
     p_status.set_defaults(func=cmd_status)
+
+    p_model = sub.add_parser("model", help="per-agent model pin config")
+    p_model.add_argument(
+        "--agents-dir",
+        default=None,
+        help="agents dir (default: <opencode-config>/agents)",
+    )
+    m_sub = p_model.add_subparsers(dest="m_command", required=True)
+    p_mlist = m_sub.add_parser("list", help="list agents and their model pins")
+    p_mlist.set_defaults(func=cmd_model_list)
+    p_mshow = m_sub.add_parser("show", help="show one agent's model pin")
+    p_mshow.add_argument("agent")
+    p_mshow.set_defaults(func=cmd_model_show)
+    p_mset = m_sub.add_parser("set", help="set or replace an agent's model pin")
+    p_mset.add_argument("agent")
+    p_mset.add_argument("model", help="provider/model[#variant]")
+    p_mset.set_defaults(func=cmd_model_set)
+    p_munset = m_sub.add_parser("unset", help="remove a pin (inherit session model)")
+    p_munset.add_argument("agent")
+    p_munset.set_defaults(func=cmd_model_unset)
 
     args = parser.parse_args(argv)
     return args.func(args)
