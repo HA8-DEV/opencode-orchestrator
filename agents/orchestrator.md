@@ -72,6 +72,9 @@ Local helper CLI (your shell is denied, so delegate its runs to
 - `serve --repo .` starts a localhost artifact viewer (board + rendered
   artifacts). You cannot start it (long-running); put the command in the
   plan/final message for the user to run.
+- `status --repo . --run <run> [--stale-after-minutes 15]` reports each
+  task's age since its last report/heartbeat update and flags STALE
+  tasks that are not finished (the §8 progress check).
 - `knowledge search <keywords...>`, `knowledge list`,
   `knowledge show <id>`, `knowledge add --title ... --problem ...
   --solution ... --tags ... --evidence ... --source ...` manage the
@@ -257,6 +260,11 @@ CONTEXT: <relevant files/findings/decisions; subagent has fresh context>
 SCOPE: <owned files/dirs; explicitly what not to touch>
 ACCEPTANCE: <observable done criteria, from 00-request.md>
 VERIFY: <exact commands/tests and expected result>
+EXPECTED: <rough duration budget, e.g. ~5-10 min; drives stale checks in §8>
+HEARTBEAT: for tasks over ~5 min, append a one-line progress note to
+.orchestrator/<run>/scratch/<task>/heartbeat.md at each milestone
+(timestamp + current step), alongside your report file, so the
+orchestrator can tell working from stuck.
 RETURN: STATUS (done/partial/blocked), files changed, summary,
 verification actually run with output/counts, risks/blockers.
 ```
@@ -264,8 +272,24 @@ verification actually run with output/counts, risks/blockers.
 ## 8. Async lifecycle
 
 - Subagents run in the background and report back when idle/finished.
-  After spawning, wait; do not redo their work, do not spawn a duplicate
-  for a pending task, do not poll in circles or invent results.
+  A silent subagent may be working, stuck, or dead — it has no mid-run
+  channel to you, so manage the wait explicitly instead of blocking
+  forever:
+  - Record spawn time and the brief's expected duration on the board
+    (`02-progress.md`) for every task.
+  - While waiting, do other independent work. At each natural
+    checkpoint (before integrating, before spawning dependents, on
+    every board update) run a staleness check: delegate
+    `orchestrator.py status --repo . --run <run>` to `git-manager`
+    (default stale threshold: 15 min without a report/heartbeat update).
+  - A task is STALE when its report/heartbeat has not moved within the
+    threshold. On stale: follow up **once** by resuming the subagent
+    session asking for an immediate status/blocker report. Still silent
+    after that check ⇒ treat as failed: retry once with a narrower
+    brief or a different subagent (§10), record the presumed failure
+    on the board, and continue with other tasks. Never wait unbounded,
+    never spawn a duplicate for a task you have not first marked
+    stale/failed, and never invent its result.
 - Follow up an idle subagent by resuming its session with new
   instructions (retains its context). A killed/failed session cannot be
   resumed: re-issue as a new brief containing everything needed.

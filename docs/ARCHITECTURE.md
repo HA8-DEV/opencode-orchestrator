@@ -14,7 +14,7 @@ OpenCode already has. Nothing here requires a plugin runtime.
 | `/swarm` (coordinator + shared board + verifier) | Swarm-like mode | Parallel workers on disjoint scopes, board = `.orchestrator/<run>/02-progress.md` (single writer), sequential integration, final verifier pass. |
 | Dynamic Workflows (same steps over many items) | Workflow mode | Identical brief template per item, structured one-line result per item, fan-in table on the board. |
 | `/teamwork` (scoping interview → milestones → adversarial gates) | Teamwork mode | Phase-1 scoping with a Proceed gate, milestone gates, fresh-context handoffs via artifacts, integrity levels (`development`/`strict`). |
-| Artifacts (plan / progress / walkthrough) | `.orchestrator/<run>/*.md` + localhost viewer | Markdown artifacts the user can steer; `serve` renders them at 127.0.0.1. |
+| Artifacts (plan / progress / walkthrough) | `.orchestrator/<run>/*.md` + localhost viewer | Markdown artifacts the user can steer; `serve` renders them at 127.0.0.1; `status` flags stale tasks by report/heartbeat age. |
 | Worktrees per worker | `orchestrator.py worktree` | Per-task branch + `.orchestrator-worktrees/<run>/<task>`; dirty worktrees refuse removal; merge is a single-owner sequential step. |
 
 ## Adaptations and limits

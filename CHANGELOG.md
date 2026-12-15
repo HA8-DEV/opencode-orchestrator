@@ -57,6 +57,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   spellings anywhere in the command (`rd`, `rmdir`, `rmtree`,
   `Remove-Item`) — a live test showed `cmd /c rd /s /q` previously
   deleted outside the project without prompting.
+- `orchestrator.py status` progress/staleness check (report +
+  heartbeat mtimes vs `--stale-after-minutes`) and Orchestrator §8
+  wait discipline: record spawn time and expected duration per task,
+  heartbeat files for long tasks, one follow-up on stale tasks, then
+  retry/mark-failed instead of waiting unbounded on a silent subagent.
 
 ## [1.1.0] - 2026-12-14
 

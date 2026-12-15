@@ -1,5 +1,6 @@
 import http.client
 import importlib.util
+import os
 import pathlib
 import shutil
 import socket
@@ -149,6 +150,40 @@ def main():
             server.wait(timeout=5)
         except subprocess.TimeoutExpired:
             server.kill()
+
+    # status: progress/staleness from report + heartbeat mtimes
+    run(
+        [
+            sys.executable, str(SCRIPT), "record",
+            "--repo", str(REPO), "--run", run_id,
+            "--task", "T2", "--owner", "debugger", "--status", "in-progress",
+            "--summary", "investigating",
+        ]
+    )
+    heartbeat = REPO / ".orchestrator" / run_id / "scratch" / "T2" / "heartbeat.md"
+    heartbeat.parent.mkdir(parents=True, exist_ok=True)
+    heartbeat.write_text("working\n", encoding="utf-8")
+    proc = run([sys.executable, str(SCRIPT), "status", "--repo", str(REPO), "--run", run_id])
+    assert "TASK=T2" in proc.stdout and "STALE=False" in proc.stdout, proc.stdout
+    assert "TASK=T1" in proc.stdout, proc.stdout
+    old = time.time() - 3600
+    os.utime(heartbeat, (old, old))
+    report2 = REPO / ".orchestrator" / run_id / "reports" / "T2.md"
+    if report2.exists():
+        os.utime(report2, (old, old))
+    proc = run(
+        [
+            sys.executable, str(SCRIPT), "status",
+            "--repo", str(REPO), "--run", run_id,
+            "--stale-after-minutes", "15",
+        ]
+    )
+    assert "TASK=T2" in proc.stdout and "STALE=True" in proc.stdout, proc.stdout
+    proc = run(
+        [sys.executable, str(SCRIPT), "status", "--repo", str(REPO), "--run", "no-such-run"],
+        check=False,
+    )
+    assert proc.returncode != 0, proc.stdout
 
     # knowledge: shared cross-project memory in an isolated dir
     kdir = BASE / "knowledge"

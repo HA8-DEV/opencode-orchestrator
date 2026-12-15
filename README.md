@@ -98,6 +98,7 @@ python ~/.config/opencode/scripts/orchestrator.py worktree remove --repo . --run
 python ~/.config/opencode/scripts/orchestrator.py serve           --repo .   # http://127.0.0.1:8765/
 python ~/.config/opencode/scripts/orchestrator.py knowledge add --title "Fix X" --problem "..." --solution "..." --tags "a,b" --evidence "..."
 python ~/.config/opencode/scripts/orchestrator.py knowledge search <keywords>   # shared across folders/tabs
+python ~/.config/opencode/scripts/orchestrator.py status --repo . --run <run>   # task progress/staleness check
 ```
 
 ### Uninstall

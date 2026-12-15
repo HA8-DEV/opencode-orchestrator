@@ -6,6 +6,7 @@ Subcommands:
   record    Write one worker report and upsert its board row
   worktree  Create/list/remove per-task git worktrees
   serve     Localhost artifact viewer (board + markdown artifacts)
+  status    Per-task progress check: last-update age + STALE flags
   knowledge Shared cross-project memory: add/list/search/show entries
 
 Only stdlib is used. The viewer binds to 127.0.0.1 by default and only
@@ -19,6 +20,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+import time
 import unicodedata
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -814,6 +816,59 @@ def cmd_knowledge_show(args):
     return 0
 
 
+TERMINAL_STATUSES = {"done", "cancelled", "canceled", "complete", "completed"}
+
+
+def parse_board_rows(run_dir):
+    board = run_dir / "02-progress.md"
+    if not board.exists():
+        return []
+    rows = []
+    for line in board.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("|"):
+            continue
+        cells = [cell.strip() for cell in stripped.strip("|").split("|")]
+        if len(cells) < 3 or cells[0] == "Task" or set(cells[0]) <= {"-", " "}:
+            continue
+        rows.append({"task": cells[0], "owner": cells[1], "status": cells[2]})
+    return rows
+
+
+def task_last_update(run_dir, task):
+    candidates = []
+    report = run_dir / "reports" / f"{task}.md"
+    if report.exists():
+        candidates.append(report.stat().st_mtime)
+    scratch = run_dir / "scratch" / task
+    if scratch.is_dir():
+        for path in scratch.rglob("*"):
+            if path.is_file():
+                candidates.append(path.stat().st_mtime)
+    return max(candidates) if candidates else None
+
+
+def cmd_status(args):
+    run_dir = locate_run(args.repo, args.run)
+    board = run_dir / "02-progress.md"
+    board_mtime = board.stat().st_mtime if board.exists() else None
+    now = time.time()
+    for row in parse_board_rows(run_dir):
+        last = task_last_update(run_dir, row["task"])
+        if last is None:
+            last = board_mtime
+        age_min = int((now - last) // 60) if last is not None else -1
+        stale = (
+            row["status"].strip().lower() not in TERMINAL_STATUSES
+            and age_min >= args.stale_after_minutes
+        )
+        print(
+            f"TASK={row['task']} OWNER={row['owner']} STATUS={row['status']} "
+            f"AGE_MIN={age_min} STALE={stale}"
+        )
+    return 0
+
+
 def cmd_serve(args):
     root = repo_root(args.repo)
     orch_root = orchestrator_root(root)
@@ -925,6 +980,12 @@ def main(argv=None):
     p_kshow = k_sub.add_parser("show", help="print one entry by id or unique prefix")
     p_kshow.add_argument("id")
     p_kshow.set_defaults(func=cmd_knowledge_show)
+
+    p_status = sub.add_parser("status", help="per-task progress/staleness check")
+    p_status.add_argument("--repo", default=".")
+    p_status.add_argument("--run", required=True)
+    p_status.add_argument("--stale-after-minutes", type=int, default=15)
+    p_status.set_defaults(func=cmd_status)
 
     args = parser.parse_args(argv)
     return args.func(args)
