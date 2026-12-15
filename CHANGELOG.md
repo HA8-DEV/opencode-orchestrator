@@ -24,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   context between tabs/folders, so the Orchestrator now searches this
   base before planning and records verified reusable solutions after
   verification. Per-run `.orchestrator/` artifacts stay per-repo.
+  Lookup is sqlite-indexed with an optional `--max-depth` subfolder
+  scan (default: top level only); measured warm search over 5,000
+  synthetic entries dropped from ~2s (full scan) to ~0.55s.
 
 ## [1.1.0] - 2026-12-14
 

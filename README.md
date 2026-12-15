@@ -31,6 +31,8 @@ work safely, and verify results before reporting done.
   **localhost artifact viewer**, and maintain a shared cross-project
   **knowledge base** (`knowledge add/search/show`) so verified solutions
   are reusable from other folders/tabs instead of being re-derived.
+  Search is sqlite-indexed and scans the top level only unless
+  `--max-depth` widens it.
 - **Conflict-safe parallelism** — exclusive file ownership, sequential
   integration points, optional worktree isolation per worker.
 - **Adversarial verification** — coder self-check → independent review →
@@ -132,6 +134,48 @@ Failure behaviour (OpenCode 2.5.1, verified experimentally):
   after editing any pin.
 - To opt out of pinning, delete the `model:` line from the agent file
   and it inherits the session model.
+
+### Access scope (which folders agents may touch)
+
+Which paths an agent can read/edit is governed by V2 permission rules
+(`action`/`resource`/`effect` = `allow`|`ask`|`deny`, last match wins).
+A path outside the active project/location is checked against
+`external_directory` *before* the tool's own `read`/`edit` rules.
+Project `.opencode` discovery walks from the working directory up to
+the filesystem root. Three practical modes (all verified on
+OpenCode 2.5.1 / Windows):
+
+- **Locked down** — ask first, then allow exact roots:
+
+  ```jsonc
+  {
+    "permissions": [
+      { "action": "external_directory", "resource": "*", "effect": "ask" },
+      { "action": "external_directory", "resource": "C:/Users/<you>/reference/*", "effect": "allow" },
+      { "action": "read", "resource": "C:/Users/<you>/reference/*", "effect": "allow" },
+      { "action": "edit", "resource": "C:/Users/<you>/reference/*", "effect": "deny" }
+    ]
+  }
+  ```
+
+  The last three rules open that tree read-only. Per-agent rules
+  (frontmatter `permissions:` or `agents.<id>.permissions`) append
+  after global ones and win for that agent — how `orchestrator` here
+  denies `edit`/`shell`.
+- **Default (permissive)** — V2 starts from a wildcard allow, so
+  outside paths are *not* prompted unless you add rules (base rules
+  still ask before reading `.env`). "No rules" effectively means
+  whole-disk read/edit access for tools; remember `shell` always runs
+  with your OS-user authority, and `external_directory` is only
+  strictly enforced for the shell working directory.
+- **Wide open, one run** — `opencode run --auto` auto-approves
+  everything not explicitly denied, for that run only; an explicit
+  `deny` always wins.
+
+To open whole drives, prefer enumerating roots
+(`C:/Users/<you>/projects/*`, `D:/reference/*`) over `"*"`, and keep
+explicit denies for credential dirs (`~/.ssh/*`, cloud configs).
+Denying `shell` outright is the reliable fence for read-only agents.
 
 ### Project layout
 

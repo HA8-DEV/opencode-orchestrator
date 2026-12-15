@@ -16,6 +16,7 @@ import argparse
 import html
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 import unicodedata
@@ -568,19 +569,102 @@ def knowledge_field(text, name):
     return match.group(1).strip() if match else ""
 
 
-def knowledge_entries(kdir):
+def knowledge_scan(kdir, max_depth=0):
+    """[(path, rel_posix, mtime_ns, size)] for entries within max_depth.
+
+    Uses os.scandir so stat data comes from the directory sweep itself
+    (an order of magnitude faster than statting every path afterwards
+    on Windows). Depth 0 means the top level only.
+    """
     if not kdir.is_dir():
         return []
-    entries = []
-    for path in sorted(kdir.glob("*.md")):
-        text = path.read_text(encoding="utf-8")
-        title = ""
-        for line in text.splitlines():
-            if line.startswith("# "):
-                title = line[2:].strip()
-                break
-        entries.append((path, title or path.stem, text))
-    return entries
+    found = []
+    stack = [(kdir, 0, "")]
+    while stack:
+        current, depth, prefix = stack.pop()
+        try:
+            scanned = list(os.scandir(current))
+        except OSError:
+            continue
+        for entry in scanned:
+            try:
+                if entry.is_dir(follow_symlinks=False):
+                    if depth < max_depth:
+                        stack.append(
+                            (Path(entry.path), depth + 1, prefix + entry.name + "/")
+                        )
+                elif entry.name.endswith(".md"):
+                    stat = entry.stat(follow_symlinks=False)
+                    found.append(
+                        (
+                            Path(entry.path),
+                            prefix + entry.name,
+                            stat.st_mtime_ns,
+                            stat.st_size,
+                        )
+                    )
+            except OSError:
+                continue
+    return sorted(found, key=lambda item: item[1])
+
+
+def parse_knowledge_entry(path, text):
+    title = ""
+    for line in text.splitlines():
+        if line.startswith("# "):
+            title = line[2:].strip()
+            break
+    return {
+        "title": title or path.stem,
+        "tags": knowledge_field(text, "tags"),
+        "tokens": sorted(set(re.findall(r"[a-z0-9]+", text.lower()))),
+    }
+
+
+def sync_knowledge_index(kdir, max_depth=0):
+    """Sync entry files into a sqlite index inside the knowledge dir.
+
+    One-shot CLI processes cannot amortize an in-memory cache, and a
+    JSON index costs as much to parse as the corpus itself, so the
+    index lives in sqlite (stdlib): each run stats the entry files,
+    re-parses only new/changed ones, and queries candidates by token.
+    Returns the open connection (caller closes it).
+    """
+    scanned = knowledge_scan(kdir, max_depth)
+    conn = sqlite3.connect(kdir / ".index.db")
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS entries ("
+        "rel TEXT PRIMARY KEY, mtime_ns INTEGER, size INTEGER,"
+        " title TEXT, tags TEXT, tokens TEXT)"
+    )
+    known = {
+        rel: (mtime_ns, size)
+        for rel, mtime_ns, size in conn.execute("SELECT rel, mtime_ns, size FROM entries")
+    }
+    seen = set()
+    upserts = []
+    for path, rel, mtime_ns, size in scanned:
+        seen.add(rel)
+        if known.get(rel) == (mtime_ns, size):
+            continue
+        parsed = parse_knowledge_entry(path, path.read_text(encoding="utf-8"))
+        upserts.append(
+            (
+                rel,
+                mtime_ns,
+                size,
+                parsed["title"],
+                parsed["tags"],
+                " ".join(parsed["tokens"]),
+            )
+        )
+    if upserts:
+        conn.executemany("INSERT OR REPLACE INTO entries VALUES (?,?,?,?,?,?)", upserts)
+    stale = [(rel,) for rel in known if rel not in seen]
+    if stale:
+        conn.executemany("DELETE FROM entries WHERE rel = ?", stale)
+    conn.commit()
+    return conn
 
 
 def cmd_knowledge_add(args):
@@ -620,8 +704,16 @@ def cmd_knowledge_add(args):
 
 def cmd_knowledge_list(args):
     kdir = knowledge_dir(args.knowledge_dir)
-    entries = knowledge_entries(kdir)
-    for path, title, _text in list(reversed(entries))[: args.limit]:
+    scanned = knowledge_scan(kdir, args.max_depth)
+    files = [path for path, _rel, _mtime_ns, _size in reversed(scanned)][: args.limit]
+    for path in files:
+        with path.open(encoding="utf-8", errors="replace") as handle:
+            head = handle.read(2048)
+        title = path.stem
+        for line in head.splitlines():
+            if line.startswith("# "):
+                title = line[2:].strip()
+                break
         print(f"{path.stem} | {title}")
     return 0
 
@@ -629,33 +721,57 @@ def cmd_knowledge_list(args):
 def cmd_knowledge_search(args):
     kdir = knowledge_dir(args.knowledge_dir)
     tokens = re.findall(r"[a-z0-9]+", " ".join(args.query).lower())
+    if not kdir.is_dir() or not tokens:
+        return 0
+    candidates = None
+    try:
+        conn = sync_knowledge_index(kdir, args.max_depth)
+        try:
+            conds = " OR ".join("instr(' ' || tokens || ' ', ?) > 0" for _ in tokens)
+            params = [f" {tok} " for tok in tokens]
+            candidates = conn.execute(
+                f"SELECT rel, title, tags, tokens FROM entries WHERE {conds}", params
+            ).fetchall()
+        finally:
+            conn.close()
+    except (OSError, sqlite3.Error):
+        candidates = None
+    if candidates is None:
+        # sqlite unavailable (e.g. read-only dir): plain scan fallback
+        candidates = []
+        for path, rel, _mtime_ns, _size in knowledge_scan(kdir, args.max_depth):
+            parsed = parse_knowledge_entry(path, path.read_text(encoding="utf-8"))
+            candidates.append(
+                (rel, parsed["title"], parsed["tags"], " ".join(parsed["tokens"]))
+            )
     scored = []
-    for path, title, text in knowledge_entries(kdir):
-        tags = knowledge_field(text, "tags").lower()
-        haystack = text.lower()
+    for rel, title, tags, token_text in candidates:
+        title_l = title.lower()
+        tags_l = (tags or "").lower()
+        token_set = set(token_text.split())
         score = 0
         for tok in tokens:
-            if tok in title.lower():
+            if tok in title_l:
                 score += 3
-            if tok in tags:
+            if tok in tags_l:
                 score += 2
-            if tok in haystack:
+            if tok in token_set:
                 score += 1
         if score:
-            scored.append((score, path, title))
-    scored.sort(key=lambda item: (-item[0], item[1].name))
-    for score, path, title in scored[: args.limit]:
-        print(f"{path.stem} | score={score} | {title}")
+            scored.append((score, rel, title))
+    scored.sort(key=lambda item: (-item[0], item[1]))
+    for score, rel, title in scored[: args.limit]:
+        print(f"{Path(rel).stem} | score={score} | {title}")
     return 0
 
 
 def cmd_knowledge_show(args):
     kdir = knowledge_dir(args.knowledge_dir)
-    matches = []
-    if kdir.is_dir():
-        matches = [
-            p for p in kdir.glob("*.md") if p.stem == args.id or p.stem.startswith(args.id)
-        ]
+    matches = [
+        p
+        for p, _rel, _mtime_ns, _size in knowledge_scan(kdir, args.max_depth)
+        if p.stem == args.id or p.stem.startswith(args.id)
+    ]
     if not matches:
         raise SystemExit(f"ERROR: knowledge entry not found: {args.id}")
     if len(matches) > 1:
@@ -738,6 +854,12 @@ def main(argv=None):
         "--knowledge-dir",
         default=None,
         help="override knowledge dir (default: <opencode-config>/orchestrator-knowledge)",
+    )
+    p_knowledge.add_argument(
+        "--max-depth",
+        type=int,
+        default=0,
+        help="subfolder levels to scan for entries (0 = top level only)",
     )
     k_sub = p_knowledge.add_subparsers(dest="k_command", required=True)
     p_kadd = k_sub.add_parser("add", help="record a verified reusable solution")

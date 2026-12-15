@@ -186,6 +186,23 @@ def main():
     proc = knowledge("show", "no-such-entry", check=False)
     assert proc.returncode != 0, proc.stdout
 
+    # depth: subfolder entries are invisible at depth 0, visible when widened
+    nested = kdir / "deep" / "20261215-000000-nested-entry.md"
+    nested.parent.mkdir(parents=True)
+    nested.write_text(
+        "# Nested entry\n\n- tags: nested\n\n## Problem\nx\n\n## Solution\ny\n",
+        encoding="utf-8",
+    )
+    proc = knowledge("search", "nested")
+    assert "Nested entry" not in proc.stdout, proc.stdout
+    proc = knowledge("--max-depth", "1", "search", "nested")
+    assert "Nested entry" in proc.stdout, proc.stdout
+
+    # the on-disk index is written and reused by later searches
+    assert (kdir / ".index.db").is_file()
+    proc = knowledge("search", "race", "token")
+    assert entry_id in proc.stdout, proc.stdout
+
     print("ALL_TESTS_OK=True")
 
 
