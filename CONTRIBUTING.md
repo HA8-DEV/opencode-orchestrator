@@ -9,6 +9,8 @@ Requirements: Python 3.11+ (3.9+ works for the helper itself), git.
 ```bash
 python tests/test_orchestrator_tool.py
 python tests/test_installer.py
+python tests/test_check_models.py
+ruff check install.py scripts tests
 ```
 
 Both suites must pass on your platform before opening a PR. CI also runs

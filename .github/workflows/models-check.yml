@@ -1,0 +1,25 @@
+name: Pinned models check
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "agents/**"
+      - "scripts/check_pinned_models.py"
+      - ".github/workflows/models-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Verify pinned models still exist in models.dev catalog
+        run: python scripts/check_pinned_models.py

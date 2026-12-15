@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `scripts/check_pinned_models.py` verifies the models pinned in agent
+  frontmatter still exist in the models.dev catalog, and a weekly CI
+  workflow (`.github/workflows/models-check.yml`, plus PRs touching
+  `agents/**`) runs it — OpenCode 2.5.1 has no agent-level model
+  fallback chain, so a deleted upstream model fails that subagent's
+  spawn with `Model unavailable`. See "Models and fallback" in README.
+
 ## [1.1.0] - 2026-12-14
 
 ### Added

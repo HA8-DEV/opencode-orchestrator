@@ -100,6 +100,33 @@ python install.py --uninstall
 Removes the shipped agent files + helper and resets `default_agent` to
 `build`. Your projects' `.orchestrator/` data is not touched.
 
+### Models and fallback
+
+Four subagents pin a model in frontmatter (the planner/executor
+pairing); every other agent — including `orchestrator` itself —
+inherits the session model:
+
+| Agent(s) | Pinned model |
+|---|---|
+| `planner`, `code-reviewer` | `opencode/big-pickle` |
+| `fullstack-developer` | `opencode/deepseek-v4.1-flash-free` |
+| `tester` | `opencode/mimo-v2.6-flash-free` |
+
+Failure behaviour (OpenCode 2.5.1, verified experimentally):
+
+- Transient provider errors (connection reset, timeout) are retried
+  automatically.
+- There is **no agent-level model fallback chain** in this version.
+  If a pinned model is removed upstream, spawning that subagent fails
+  with `Model unavailable: <provider/model>`; the primary agent keeps
+  running and the Orchestrator *may* route around the broken subagent,
+  but treat a deleted model as breakage to fix, not a supported path.
+- A weekly CI check (`scripts/check_pinned_models.py` against
+  models.dev) flags deleted pins before users hit them; run it locally
+  after editing any pin.
+- To opt out of pinning, delete the `model:` line from the agent file
+  and it inherits the session model.
+
 ### Project layout
 
 ```text
@@ -139,6 +166,9 @@ cd opencode-orchestrator
 Gỡ cài đặt: `python install.py --uninstall`. Muốn đổi model cho
 planner/executor/tester, sửa dòng `model:` đầu file agent tương ứng trong
 `~/.config/opencode/agents/` (hoặc xóa dòng đó để dùng chung model của session).
+Nếu một model được pin bị xóa khỏi catalog, spawn đúng subagent đó sẽ lỗi
+`Model unavailable` (agent chính không bị ảnh hưởng); CI kiểm tra hằng tuần
+rằng các model pin còn tồn tại (`python scripts/check_pinned_models.py`).
 
 ## License
 
