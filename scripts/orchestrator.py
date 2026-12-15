@@ -6,6 +6,7 @@ Subcommands:
   record    Write one worker report and upsert its board row
   worktree  Create/list/remove per-task git worktrees
   serve     Localhost artifact viewer (board + markdown artifacts)
+  knowledge Shared cross-project memory: add/list/search/show entries
 
 Only stdlib is used. The viewer binds to 127.0.0.1 by default and only
 exposes .orchestrator artifacts of the selected repository.
@@ -13,6 +14,7 @@ exposes .orchestrator artifacts of the selected repository.
 
 import argparse
 import html
+import os
 import re
 import subprocess
 import sys
@@ -540,6 +542,129 @@ def make_handler(orch_root):
     return Handler
 
 
+# --------------------------------------------------------------------------
+# knowledge: shared cross-project memory (global, not per-repo)
+# --------------------------------------------------------------------------
+
+def knowledge_dir(explicit=None):
+    if explicit:
+        return Path(explicit).expanduser()
+    env_dir = os.environ.get("ORCHESTRATOR_KNOWLEDGE_DIR")
+    if env_dir:
+        return Path(env_dir).expanduser()
+    config_env = os.environ.get("OPENCODE_CONFIG_DIR")
+    if config_env:
+        return Path(config_env).expanduser() / "orchestrator-knowledge"
+    xdg = os.environ.get("XDG_CONFIG_HOME")
+    if xdg:
+        base = Path(xdg).expanduser() / "opencode"
+    else:
+        base = Path.home() / ".config" / "opencode"
+    return base / "orchestrator-knowledge"
+
+
+def knowledge_field(text, name):
+    match = re.search(rf"^- {re.escape(name)}: (.*)$", text, re.M)
+    return match.group(1).strip() if match else ""
+
+
+def knowledge_entries(kdir):
+    if not kdir.is_dir():
+        return []
+    entries = []
+    for path in sorted(kdir.glob("*.md")):
+        text = path.read_text(encoding="utf-8")
+        title = ""
+        for line in text.splitlines():
+            if line.startswith("# "):
+                title = line[2:].strip()
+                break
+        entries.append((path, title or path.stem, text))
+    return entries
+
+
+def cmd_knowledge_add(args):
+    kdir = knowledge_dir(args.knowledge_dir)
+    kdir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    entry_id = f"{stamp}-{slugify(args.title, fallback='entry')}"
+    created = datetime.now().astimezone().isoformat(timespec="seconds")
+    tags = ", ".join(t.strip() for t in args.tags.split(",") if t.strip())
+    source = args.source or Path.cwd().name
+    lines = [
+        f"# {args.title}",
+        "",
+        f"- id: {entry_id}",
+        f"- created: {created}",
+        f"- source: {source}",
+    ]
+    if tags:
+        lines.append(f"- tags: {tags}")
+    lines += [
+        "",
+        "## Problem",
+        args.problem.strip(),
+        "",
+        "## Solution",
+        args.solution.strip(),
+        "",
+    ]
+    if args.evidence.strip():
+        lines += ["## Evidence", args.evidence.strip(), ""]
+    target = kdir / f"{entry_id}.md"
+    target.write_text("\n".join(lines), encoding="utf-8")
+    print(f"ID={entry_id}")
+    print(f"PATH={target}")
+    return 0
+
+
+def cmd_knowledge_list(args):
+    kdir = knowledge_dir(args.knowledge_dir)
+    entries = knowledge_entries(kdir)
+    for path, title, _text in list(reversed(entries))[: args.limit]:
+        print(f"{path.stem} | {title}")
+    return 0
+
+
+def cmd_knowledge_search(args):
+    kdir = knowledge_dir(args.knowledge_dir)
+    tokens = re.findall(r"[a-z0-9]+", " ".join(args.query).lower())
+    scored = []
+    for path, title, text in knowledge_entries(kdir):
+        tags = knowledge_field(text, "tags").lower()
+        haystack = text.lower()
+        score = 0
+        for tok in tokens:
+            if tok in title.lower():
+                score += 3
+            if tok in tags:
+                score += 2
+            if tok in haystack:
+                score += 1
+        if score:
+            scored.append((score, path, title))
+    scored.sort(key=lambda item: (-item[0], item[1].name))
+    for score, path, title in scored[: args.limit]:
+        print(f"{path.stem} | score={score} | {title}")
+    return 0
+
+
+def cmd_knowledge_show(args):
+    kdir = knowledge_dir(args.knowledge_dir)
+    matches = []
+    if kdir.is_dir():
+        matches = [
+            p for p in kdir.glob("*.md") if p.stem == args.id or p.stem.startswith(args.id)
+        ]
+    if not matches:
+        raise SystemExit(f"ERROR: knowledge entry not found: {args.id}")
+    if len(matches) > 1:
+        ids = ", ".join(p.stem for p in matches)
+        raise SystemExit(f"ERROR: ambiguous knowledge id prefix {args.id!r}: {ids}")
+    print(matches[0].read_text(encoding="utf-8").rstrip())
+    return 0
+
+
 def cmd_serve(args):
     root = repo_root(args.repo)
     orch_root = orchestrator_root(root)
@@ -607,6 +732,32 @@ def main(argv=None):
     p_serve.add_argument("--host", default="127.0.0.1")
     p_serve.add_argument("--port", type=int, default=8765)
     p_serve.set_defaults(func=cmd_serve)
+
+    p_knowledge = sub.add_parser("knowledge", help="shared cross-project knowledge base")
+    p_knowledge.add_argument(
+        "--knowledge-dir",
+        default=None,
+        help="override knowledge dir (default: <opencode-config>/orchestrator-knowledge)",
+    )
+    k_sub = p_knowledge.add_subparsers(dest="k_command", required=True)
+    p_kadd = k_sub.add_parser("add", help="record a verified reusable solution")
+    p_kadd.add_argument("--title", required=True)
+    p_kadd.add_argument("--problem", required=True)
+    p_kadd.add_argument("--solution", required=True)
+    p_kadd.add_argument("--tags", default="")
+    p_kadd.add_argument("--evidence", default="")
+    p_kadd.add_argument("--source", default="")
+    p_kadd.set_defaults(func=cmd_knowledge_add)
+    p_klist = k_sub.add_parser("list", help="list entries, newest first")
+    p_klist.add_argument("--limit", type=int, default=20)
+    p_klist.set_defaults(func=cmd_knowledge_list)
+    p_ksearch = k_sub.add_parser("search", help="search entries by keywords")
+    p_ksearch.add_argument("query", nargs="+")
+    p_ksearch.add_argument("--limit", type=int, default=10)
+    p_ksearch.set_defaults(func=cmd_knowledge_search)
+    p_kshow = k_sub.add_parser("show", help="print one entry by id or unique prefix")
+    p_kshow.add_argument("id")
+    p_kshow.set_defaults(func=cmd_knowledge_show)
 
     args = parser.parse_args(argv)
     return args.func(args)

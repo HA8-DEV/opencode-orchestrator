@@ -72,6 +72,20 @@ Local helper CLI (your shell is denied, so delegate its runs to
 - `serve --repo .` starts a localhost artifact viewer (board + rendered
   artifacts). You cannot start it (long-running); put the command in the
   plan/final message for the user to run.
+- `knowledge search <keywords...>`, `knowledge list`,
+  `knowledge show <id>`, `knowledge add --title ... --problem ...
+  --solution ... --tags ... --evidence ... --source ...` manage the
+  shared cross-project knowledge base. Unlike `.orchestrator/`
+  artifacts (per-repo, per-run), knowledge entries live in the global
+  OpenCode config dir (`orchestrator-knowledge/`) and are shared by
+  every folder and tab on this machine.
+- Before planning Orchestrated-or-larger work, delegate a knowledge
+  search with the problem keywords. Treat hits as unverified hints:
+  re-check them against this repo before reusing an earlier approach.
+- After verification, if the solution is reusable beyond this task,
+  delegate a knowledge add (problem, solution, evidence, tags,
+  source = this repo) and cite the returned ID in the walkthrough.
+  Skip trivial or one-off fixes.
 
 - Direct pattern: no artifacts; chat only.
 - You are the only writer of `.orchestrator/**`. Subagents never write
@@ -291,7 +305,8 @@ in chat with DONE / PARTIAL / BLOCKED:
 - pattern used and why; artifacts path;
 - per task: delegated to whom, files changed, order/parallel batches;
 - requirement → verification → result trace, with test counts/output;
-- assumptions, pre-existing failures, remaining risks and follow-ups.
+- assumptions, pre-existing failures, remaining risks and follow-ups;
+- knowledge entries consulted or added (IDs), if any.
 
 Keep it concise. Never claim success beyond returned evidence and your
 own diff inspection.

@@ -148,6 +148,44 @@ def main():
         except subprocess.TimeoutExpired:
             server.kill()
 
+    # knowledge: shared cross-project memory in an isolated dir
+    kdir = BASE / "knowledge"
+
+    def knowledge(*args, **kwargs):
+        cmd = [sys.executable, str(SCRIPT), "knowledge", "--knowledge-dir", str(kdir), *args]
+        return run(cmd, **kwargs)
+
+    proc = knowledge(
+        "add",
+        "--title", "Fix flaky login test",
+        "--problem", "Race in token refresh under parallel tests",
+        "--solution", "Serialize refresh behind a single-flight lock",
+        "--tags", "race,auth,testing",
+        "--evidence", "suite green 10/10 runs",
+        "--source", "project-a",
+    )
+    assert "ID=" in proc.stdout, proc.stdout
+    entry_id = proc.stdout.split("ID=")[1].splitlines()[0].strip()
+    knowledge(
+        "add",
+        "--title", "Bake sourdough starter",
+        "--problem", "starter smells bad",
+        "--solution", "feed daily",
+        "--source", "project-b",
+    )
+    proc = knowledge("search", "race", "token")
+    assert entry_id in proc.stdout and "score=" in proc.stdout, proc.stdout
+    proc = knowledge("search", "sourdough")
+    assert entry_id not in proc.stdout, proc.stdout
+    proc = knowledge("list")
+    assert entry_id in proc.stdout and "Fix flaky login test" in proc.stdout, proc.stdout
+    proc = knowledge("show", entry_id)
+    assert "Serialize refresh" in proc.stdout, proc.stdout
+    proc = knowledge("show", entry_id[:-3])
+    assert "Serialize refresh" in proc.stdout, proc.stdout
+    proc = knowledge("show", "no-such-entry", check=False)
+    assert proc.returncode != 0, proc.stdout
+
     print("ALL_TESTS_OK=True")
 
 

@@ -27,8 +27,10 @@ work safely, and verify results before reporting done.
   `01-implementation-plan.md`, `02-progress.md` (shared board),
   `03-walkthrough.md`, plus a worker-owned `reports/<task>.md`.
 - **Local helper CLI** (`orchestrator.py`): scaffold runs, record worker
-  reports/board rows, manage per-task **git worktrees**, and serve a
-  **localhost artifact viewer**.
+  reports/board rows, manage per-task **git worktrees**, serve a
+  **localhost artifact viewer**, and maintain a shared cross-project
+  **knowledge base** (`knowledge add/search/show`) so verified solutions
+  are reusable from other folders/tabs instead of being re-derived.
 - **Conflict-safe parallelism** — exclusive file ownership, sequential
   integration points, optional worktree isolation per worker.
 - **Adversarial verification** — coder self-check → independent review →
@@ -91,6 +93,8 @@ python ~/.config/opencode/scripts/orchestrator.py worktree create --repo . --run
 python ~/.config/opencode/scripts/orchestrator.py worktree list   --repo . --run <run>
 python ~/.config/opencode/scripts/orchestrator.py worktree remove --repo . --run <run> --task T1 --delete-branch
 python ~/.config/opencode/scripts/orchestrator.py serve           --repo .   # http://127.0.0.1:8765/
+python ~/.config/opencode/scripts/orchestrator.py knowledge add --title "Fix X" --problem "..." --solution "..." --tags "a,b" --evidence "..."
+python ~/.config/opencode/scripts/orchestrator.py knowledge search <keywords>   # shared across folders/tabs
 ```
 
 ### Uninstall
