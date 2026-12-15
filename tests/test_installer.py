@@ -215,7 +215,7 @@ def main():
             config / "opencode.json"
         ).read_text(encoding="utf-8")
 
-    # baseline v1 -> v2 upgrade: a config carrying only the v1 block gets v2 appended
+    # baseline upgrade: a config carrying only the v1 block gets the current version appended
     with tempfile.TemporaryDirectory(prefix="orchestrator-install-test9-") as tmp:
         config = pathlib.Path(tmp) / "opencode"
         config.mkdir(parents=True)
@@ -229,8 +229,9 @@ def main():
         )
         run_install(config)
         text = cfg.read_text(encoding="utf-8")
-        assert "orchestrator-safety-baseline-v2" in text
+        assert "orchestrator-safety-baseline-v3" in text
         assert '"~/.local/share/opencode/auth.json"' in text
+        assert '"*System32*"' in text
 
     # backup pruning keeps the newest 5 per original file
     with tempfile.TemporaryDirectory(prefix="orchestrator-install-test10-") as tmp:

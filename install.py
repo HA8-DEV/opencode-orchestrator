@@ -230,6 +230,21 @@ SAFETY_RULES = [
     {"action": "shell", "resource": "cscript*", "effect": "ask"},
     {"action": "shell", "resource": "rundll32*", "effect": "ask"},
     {"action": "shell", "resource": "regsvr32*", "effect": "ask"},
+    {"action": "edit", "resource": "C:/Windows/System32/*", "effect": "deny"},
+    {"action": "shell", "resource": "*System32*", "effect": "ask"},
+    {"action": "shell", "resource": "*system32*", "effect": "ask"},
+    {"action": "shell", "resource": "rd *", "effect": "ask"},
+    {"action": "shell", "resource": "rmdir*", "effect": "ask"},
+    {"action": "shell", "resource": "erase *", "effect": "ask"},
+    {"action": "shell", "resource": "ri *", "effect": "ask"},
+    {"action": "shell", "resource": "*Remove-Item*", "effect": "ask"},
+    {"action": "shell", "resource": "*rmtree*", "effect": "ask"},
+    {"action": "shell", "resource": "*IO.Directory*", "effect": "ask"},
+    {"action": "shell", "resource": "* rd *", "effect": "ask"},
+    {"action": "shell", "resource": "cmd /c del*", "effect": "ask"},
+    {"action": "shell", "resource": "cmd /c rd*", "effect": "ask"},
+    {"action": "shell", "resource": "cmd /c erase*", "effect": "ask"},
+    {"action": "shell", "resource": "cmd /c rmdir*", "effect": "ask"},
 ]
 
 
@@ -330,11 +345,11 @@ def _parse_jsonc(text):
     return json.loads(stripped)
 
 
-SAFETY_VERSION = 2
-# A rule that only exists in v2+, so configs carrying the v1 block get
-# upgraded (appended) instead of being mistaken for fully applied.
+SAFETY_VERSION = 3
+# A rule that only exists in v3+, so configs carrying the v1/v2 blocks
+# get upgraded (appended) instead of being mistaken for fully applied.
 SAFETY_SENTINEL = json.dumps(
-    {"action": "read", "resource": "~/.local/share/opencode/auth.json", "effect": "deny"}
+    {"action": "shell", "resource": "*System32*", "effect": "ask"}
 )
 
 

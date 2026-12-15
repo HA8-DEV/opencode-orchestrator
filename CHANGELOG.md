@@ -46,6 +46,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Repository hygiene: `.editorconfig`, issue/PR templates, a release
   badge, and a hardened `install.ps1` that detects the Microsoft Store
   Python stub instead of launching it.
+- Safety baseline v3: deny edits under `C:/Windows/System32/*` and ask
+  before shell commands mentioning `System32` or using recursive-delete
+  spellings anywhere in the command (`rd`, `rmdir`, `rmtree`,
+  `Remove-Item`) — a live test showed `cmd /c rd /s /q` previously
+  deleted outside the project without prompting.
 
 ## [1.1.0] - 2026-12-14
 

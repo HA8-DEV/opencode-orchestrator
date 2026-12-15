@@ -188,7 +188,12 @@ credential directories (`~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.kube`,
 idempotent and backed up, can be skipped with `--no-safety-baseline`,
 and is deliberately left in place by uninstall (delete the marked
 block to opt out later). Normal in-project work and safe commands
-(`git status`, running tests) stay prompt-free.
+(`git status`, running tests) stay prompt-free. Later revisions also
+deny edits under `C:/Windows/System32/*` and prompt on shell commands
+mentioning `System32` or using recursive-delete spellings anywhere in
+the command (`rd`, `rmdir`, `rmtree`, `Remove-Item`) — pattern lists
+raise the bar but cannot cover every interpreter spelling, so the
+prompt (and OS ACLs) remain the real fence for `shell`.
 
 ### Project layout
 
