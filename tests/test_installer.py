@@ -7,6 +7,7 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 INSTALLER = ROOT / "install.py"
 SHIPPED = sorted(p.name for p in (ROOT / "agents").glob("*.md"))
+COMMANDS = sorted(p.name for p in (ROOT / "commands").glob("*.md"))
 
 
 def run_install(config_dir, *extra):
@@ -42,7 +43,14 @@ def main():
         run_install(config)
         for name in SHIPPED:
             assert (config / "agents" / name).is_file(), name
+        for name in COMMANDS:
+            assert (config / "commands" / name).is_file(), name
         assert (config / "scripts" / "orchestrator.py").is_file()
+        manifest = json.loads(
+            (config / ".opencode-orchestrator-manifest.json").read_text(encoding="utf-8")
+        )
+        assert all(f"commands/{name}" in manifest["files"] for name in COMMANDS)
+        assert manifest["orchestrator_version"] == "1.1.0"
         text = (config / "opencode.jsonc").read_text(encoding="utf-8")
         assert '"default_agent": "orchestrator"' in text
         assert "// my comment" in text and '"some/provider"' in text
@@ -58,6 +66,8 @@ def main():
         # a user-owned extra agent survives uninstall
         keep = config / "agents" / "my-own-agent.md"
         keep.write_text("keep me\n", encoding="utf-8")
+        keep_cmd = config / "commands" / "my-own-command.md"
+        keep_cmd.write_text("keep me too\n", encoding="utf-8")
 
         run_install(config, "--uninstall", "--dry-run")
         assert target.exists(), "dry-run uninstall must not delete"
@@ -65,7 +75,9 @@ def main():
         run_install(config, "--uninstall")
         assert not target.exists()
         assert not (config / "scripts" / "orchestrator.py").exists()
+        assert not (config / "commands" / COMMANDS[0]).exists()
         assert keep.is_file()
+        assert keep_cmd.is_file()
         text = (config / "opencode.jsonc").read_text(encoding="utf-8")
         assert '"default_agent": "build"' in text, text
 

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Install opencode-orchestrator into your OpenCode configuration.
 
-Copies agents/*.md to <config>/agents/ and scripts/orchestrator.py to
-<config>/scripts/, then sets "default_agent": "orchestrator" in your
+Copies agents/*.md to <config>/agents/, commands/*.md to
+<config>/commands/ and scripts/orchestrator.py to <config>/scripts/,
+then sets "default_agent": "orchestrator" in your
 opencode.json(c). Existing files are backed up before being overwritten.
 
 Update behaviour:
@@ -173,9 +174,15 @@ def shipped_agents():
     return sorted((ROOT / "agents").glob("*.md"))
 
 
+def shipped_commands():
+    commands_dir = ROOT / "commands"
+    return sorted(commands_dir.glob("*.md")) if commands_dir.is_dir() else []
+
+
 def shipped_files():
     """Relative paths (POSIX-style) of every file this installer ships."""
     rel_paths = [f"agents/{src.name}" for src in shipped_agents()]
+    rel_paths.extend(f"commands/{src.name}" for src in shipped_commands())
     rel_paths.append("scripts/orchestrator.py")
     return rel_paths
 
@@ -214,6 +221,8 @@ def install(config_dir, dry_run):
     print(f"Installing into: {config_dir}")
     for src in shipped_agents():
         copy_file(src, config_dir / "agents" / src.name, dry_run)
+    for src in shipped_commands():
+        copy_file(src, config_dir / "commands" / src.name, dry_run)
     copy_file(
         ROOT / "scripts" / "orchestrator.py",
         config_dir / "scripts" / "orchestrator.py",
@@ -234,8 +243,7 @@ def install(config_dir, dry_run):
 
 def uninstall(config_dir, dry_run):
     print(f"Uninstalling from: {config_dir}")
-    shipped = {f"agents/{src.name}": src for src in shipped_agents()}
-    shipped["scripts/orchestrator.py"] = ROOT / "scripts" / "orchestrator.py"
+    shipped = {rel: ROOT / rel for rel in shipped_files()}
     installed = read_manifest(config_dir) or sorted(shipped)
     for rel in installed:
         retire_file(config_dir / rel, shipped.get(rel), dry_run)

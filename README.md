@@ -53,6 +53,8 @@ cd opencode-orchestrator
 ```
 
 The installer copies `agents/*.md` → `~/.config/opencode/agents/`,
+`commands/*.md` → `~/.config/opencode/commands/` (the `/boost`,
+`/swarm` and `/teamwork` slash commands),
 `scripts/orchestrator.py` → `~/.config/opencode/scripts/`, backs up any
 overwritten files, and sets `"default_agent": "orchestrator"` in your
 `opencode.json(c)`. Restart OpenCode and start a new session.
@@ -131,6 +133,7 @@ Failure behaviour (OpenCode 2.5.1, verified experimentally):
 
 ```text
 agents/            orchestrator + the subagents it routes to
+commands/          /boost /swarm /teamwork slash commands
 scripts/           orchestrator.py (init/record/worktree/serve)
 docs/ARCHITECTURE.md
 tests/             end-to-end tests for the helper and installer
@@ -169,6 +172,8 @@ planner/executor/tester, sửa dòng `model:` đầu file agent tương ứng tr
 Nếu một model được pin bị xóa khỏi catalog, spawn đúng subagent đó sẽ lỗi
 `Model unavailable` (agent chính không bị ảnh hưởng); CI kiểm tra hằng tuần
 rằng các model pin còn tồn tại (`python scripts/check_pinned_models.py`).
+Kèm sẵn 3 slash command `/boost`, `/swarm`, `/teamwork` để chọn pattern
+ngay từ ô nhập lệnh.
 
 ## License
 

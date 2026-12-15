@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `agents/**`) runs it — OpenCode 2.5.1 has no agent-level model
   fallback chain, so a deleted upstream model fails that subagent's
   spawn with `Model unavailable`. See "Models and fallback" in README.
+- Slash commands in `commands/`, installed to
+  `~/.config/opencode/commands/`: `/boost`, `/swarm` and `/teamwork`
+  select the `orchestrator` agent and force the matching pattern.
 
 ## [1.1.0] - 2026-12-14
 
