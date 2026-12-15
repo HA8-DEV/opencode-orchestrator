@@ -1,4 +1,5 @@
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -213,6 +214,41 @@ def main():
         assert '"external_directory"' not in (
             config / "opencode.json"
         ).read_text(encoding="utf-8")
+
+    # baseline v1 -> v2 upgrade: a config carrying only the v1 block gets v2 appended
+    with tempfile.TemporaryDirectory(prefix="orchestrator-install-test9-") as tmp:
+        config = pathlib.Path(tmp) / "opencode"
+        config.mkdir(parents=True)
+        cfg = config / "opencode.jsonc"
+        cfg.write_text(
+            '{\n  "permissions": [\n'
+            '    // >> orchestrator-safety-baseline (added by install.py; delete this block to opt out)\n'
+            '    {"action": "external_directory", "resource": "*", "effect": "ask"}\n'
+            "  ]\n}\n",
+            encoding="utf-8",
+        )
+        run_install(config)
+        text = cfg.read_text(encoding="utf-8")
+        assert "orchestrator-safety-baseline-v2" in text
+        assert '"~/.local/share/opencode/auth.json"' in text
+
+    # backup pruning keeps the newest 5 per original file
+    with tempfile.TemporaryDirectory(prefix="orchestrator-install-test10-") as tmp:
+        config = pathlib.Path(tmp) / "opencode"
+        agents_dir = config / "agents"
+        agents_dir.mkdir(parents=True)
+        for idx in range(7):
+            victim = agents_dir / f"planner.md.bak-2026120100000{idx}"
+            victim.write_text(f"backup {idx}\n", encoding="utf-8")
+            when = 1733000000 + idx * 100
+            os.utime(victim, (when, when))
+        run_install(config, "--dry-run")
+        assert len(list(agents_dir.glob("planner.md.bak-*"))) == 7
+        run_install(config)
+        remaining = sorted(p.name for p in agents_dir.glob("planner.md.bak-*"))
+        assert remaining == [
+            f"planner.md.bak-2026120100000{idx}" for idx in (2, 3, 4, 5, 6)
+        ], remaining
 
     print("ALL_TESTS_OK=True")
 

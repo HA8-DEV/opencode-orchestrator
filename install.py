@@ -200,6 +200,36 @@ SAFETY_RULES = [
     {"action": "shell", "resource": "reg *", "effect": "ask"},
     {"action": "shell", "resource": "icacls *", "effect": "ask"},
     {"action": "shell", "resource": "net user *", "effect": "ask"},
+    {"action": "read", "resource": "~/.local/share/opencode/auth.json", "effect": "deny"},
+    {"action": "edit", "resource": "~/.local/share/opencode/auth.json", "effect": "deny"},
+    {"action": "edit", "resource": ".git/hooks/*", "effect": "ask"},
+    {
+        "action": "edit",
+        "resource": "~/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup/*",
+        "effect": "ask",
+    },
+    {"action": "shell", "resource": "git clean*", "effect": "ask"},
+    {"action": "shell", "resource": "git checkout --*", "effect": "ask"},
+    {"action": "shell", "resource": "git restore*", "effect": "ask"},
+    {"action": "shell", "resource": "git branch -D*", "effect": "ask"},
+    {"action": "shell", "resource": "npm publish*", "effect": "ask"},
+    {"action": "shell", "resource": "twine upload*", "effect": "ask"},
+    {"action": "shell", "resource": "docker volume*", "effect": "ask"},
+    {"action": "shell", "resource": "kubectl delete*", "effect": "ask"},
+    {"action": "shell", "resource": "schtasks*", "effect": "ask"},
+    {"action": "shell", "resource": "sc create*", "effect": "ask"},
+    {"action": "shell", "resource": "New-Service*", "effect": "ask"},
+    {"action": "shell", "resource": "Set-ExecutionPolicy*", "effect": "ask"},
+    {"action": "shell", "resource": "-EncodedCommand*", "effect": "ask"},
+    {"action": "shell", "resource": "Invoke-Expression*", "effect": "ask"},
+    {"action": "shell", "resource": "iex *", "effect": "ask"},
+    {"action": "shell", "resource": "certutil*", "effect": "ask"},
+    {"action": "shell", "resource": "bitsadmin*", "effect": "ask"},
+    {"action": "shell", "resource": "mshta*", "effect": "ask"},
+    {"action": "shell", "resource": "wscript*", "effect": "ask"},
+    {"action": "shell", "resource": "cscript*", "effect": "ask"},
+    {"action": "shell", "resource": "rundll32*", "effect": "ask"},
+    {"action": "shell", "resource": "regsvr32*", "effect": "ask"},
 ]
 
 
@@ -300,14 +330,19 @@ def _parse_jsonc(text):
     return json.loads(stripped)
 
 
-SAFETY_SENTINEL = json.dumps(SAFETY_RULES[0])
+SAFETY_VERSION = 2
+# A rule that only exists in v2+, so configs carrying the v1 block get
+# upgraded (appended) instead of being mistaken for fully applied.
+SAFETY_SENTINEL = json.dumps(
+    {"action": "read", "resource": "~/.local/share/opencode/auth.json", "effect": "deny"}
+)
 
 
 def safety_rules_text(indent, include_comment=True):
     lines = []
     if include_comment:
         lines.append(
-            f"{indent}// >> {SAFETY_MARKER} (added by install.py; delete this block to opt out)"
+            f"{indent}// >> {SAFETY_MARKER}-v{SAFETY_VERSION} (added by install.py; delete this block to opt out)"
         )
     rule_lines = [indent + json.dumps(rule) for rule in SAFETY_RULES]
     lines.append(",\n".join(rule_lines))
@@ -322,7 +357,7 @@ def ensure_safety_baseline(config_path, dry_run):
     # Idempotency: the marker comment (JSONC only) or the sentinel rule.
     # Strict-JSON (.json) files get no comment line, so the parsed
     # result stays valid JSON there.
-    if SAFETY_MARKER in text or SAFETY_SENTINEL in text:
+    if f"{SAFETY_MARKER}-v{SAFETY_VERSION}" in text or SAFETY_SENTINEL in text:
         print(f"  skip (safety baseline already applied): {config_path}")
         return
     include_comment = config_path.suffix.lower() == ".jsonc"
@@ -411,6 +446,34 @@ def write_manifest(config_dir, rel_paths, dry_run):
     print(f"  manifest: {path}")
 
 
+def prune_backups(config_dir, dry_run, keep=5):
+    """Delete .bak-* backups beyond the newest `keep` per original file.
+
+    Only touches this installer's own managed locations (agents/,
+    commands/, scripts/ and the opencode.json(c) backups beside them).
+    """
+    targets = []
+    for sub in ("agents", "commands", "scripts"):
+        folder = config_dir / sub
+        if folder.is_dir():
+            targets += list(folder.glob("*.bak-*"))
+    targets += list(config_dir.glob("opencode.json.bak-*"))
+    targets += list(config_dir.glob("opencode.jsonc.bak-*"))
+    groups = {}
+    for path in targets:
+        prefix = path.name.split(".bak-", 1)[0]
+        groups.setdefault((path.parent, prefix), []).append(path)
+    for group in groups.values():
+        group.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+        for path in group[keep:]:
+            if dry_run:
+                print(f"  [dry-run] would prune old backup: {path}")
+            else:
+                make_writable(path)
+                path.unlink()
+                print(f"  pruned old backup: {path}")
+
+
 def install(config_dir, dry_run, apply_safety=True):
     print(f"Installing into: {config_dir}")
     for src in shipped_agents():
@@ -430,6 +493,7 @@ def install(config_dir, dry_run, apply_safety=True):
     for rel in read_manifest(config_dir):
         if rel not in rel_paths:
             retire_file(config_dir / rel, None, dry_run)
+    prune_backups(config_dir, dry_run)
     write_manifest(config_dir, rel_paths, dry_run)
     set_default_agent(pick_config_file(config_dir), "orchestrator", dry_run)
     if apply_safety:

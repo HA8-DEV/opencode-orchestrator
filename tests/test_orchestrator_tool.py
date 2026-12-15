@@ -24,7 +24,9 @@ def free_port():
 
 
 def run(cmd, cwd=None, check=True):
-    proc = subprocess.run(cmd, cwd=cwd, text=True, capture_output=True)
+    proc = subprocess.run(
+        cmd, cwd=cwd, text=True, encoding="utf-8", errors="replace", capture_output=True
+    )
     if check and proc.returncode != 0:
         raise AssertionError(f"command failed {cmd}\n{proc.stdout}\n{proc.stderr}")
     return proc
@@ -202,6 +204,28 @@ def main():
     assert (kdir / ".index.db").is_file()
     proc = knowledge("search", "race", "token")
     assert entry_id in proc.stdout, proc.stdout
+
+    # Vietnamese queries tokenize with diacritics intact; README is not an entry
+    knowledge(
+        "add",
+        "--title", "Sửa lỗi đăng nhập quá chậm",
+        "--problem", "Token hết hạn phải xử lí lại từ đầu mỗi request",
+        "--solution", "Cache token trong bộ nhớ kèm khóa refresh",
+        "--source", "project-c",
+    )
+    proc = knowledge("search", "xử", "lí")
+    assert "Sửa lỗi đăng nhập" in proc.stdout, proc.stdout
+    assert (kdir / "README.md").is_file()
+    proc = knowledge("search", "disposable")
+    assert "disposable" not in proc.stdout, proc.stdout
+    proc = knowledge(
+        "add",
+        "--title", "Fix flaky login test",
+        "--problem", "again",
+        "--solution", "again",
+        check=False,
+    )
+    assert "WARNING" in proc.stderr, proc.stderr
 
     print("ALL_TESTS_OK=True")
 

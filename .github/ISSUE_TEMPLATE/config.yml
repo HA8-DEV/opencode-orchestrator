@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security reporting
+    url: https://github.com/HA8-DEV/opencode-orchestrator/security/advisories/new
+    about: Report vulnerabilities privately instead of opening an issue.

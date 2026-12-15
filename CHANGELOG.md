@@ -33,6 +33,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   directories, and prompt before destructive shell commands or edits
   to OpenCode's own config. Idempotent, backed up, skippable via
   `--no-safety-baseline`, and left in place by uninstall.
+- Safety baseline v2 (appended on update to configs already carrying
+  v1): deny OpenCode's own auth store, ask before editing git hooks or
+  the Windows Startup folder, and ask before further destructive or
+  download-and-exec shell patterns (LOLBins, publish/upload commands,
+  execution-policy bypass). The installer now also prunes `.bak-*`
+  backups beyond the newest 5 per file.
+- Knowledge usability: Unicode-aware tokenization (diacritic queries
+  such as Vietnamese match as typed), a duplicate-title warning on
+  `add`, a self-written README inside the knowledge dir (excluded from
+  search), and a clean error when `serve` cannot bind its port.
+- Repository hygiene: `.editorconfig`, issue/PR templates, a release
+  badge, and a hardened `install.ps1` that detects the Microsoft Store
+  Python stub instead of launching it.
 
 ## [1.1.0] - 2026-12-14
 

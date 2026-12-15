@@ -6,6 +6,7 @@
 ![Python](https://img.shields.io/badge/python-3.9%2B-blue)
 ![OpenCode](https://img.shields.io/badge/OpenCode-2.x-black)
 ![Tests](https://github.com/HA8-DEV/opencode-orchestrator/actions/workflows/tests.yml/badge.svg)
+![Release](https://img.shields.io/github/v/release/HA8-DEV/opencode-orchestrator)
 
 [English](#english) · [Tiếng Việt](#tiếng-việt)
 

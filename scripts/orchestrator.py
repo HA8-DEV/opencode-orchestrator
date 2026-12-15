@@ -593,7 +593,7 @@ def knowledge_scan(kdir, max_depth=0):
                         stack.append(
                             (Path(entry.path), depth + 1, prefix + entry.name + "/")
                         )
-                elif entry.name.endswith(".md"):
+                elif entry.name.endswith(".md") and entry.name.lower() != "readme.md":
                     stat = entry.stat(follow_symlinks=False)
                     found.append(
                         (
@@ -608,6 +608,15 @@ def knowledge_scan(kdir, max_depth=0):
     return sorted(found, key=lambda item: item[1])
 
 
+def knowledge_tokens(text):
+    """Word tokens for indexing/search, keeping non-ASCII letters.
+
+    [a-z0-9]+ would splinter Vietnamese words into single letters;
+    [^\\W_]+ keeps accented words intact so queries match as typed.
+    """
+    return set(re.findall(r"[^\W_]+", text.lower()))
+
+
 def parse_knowledge_entry(path, text):
     title = ""
     for line in text.splitlines():
@@ -617,7 +626,7 @@ def parse_knowledge_entry(path, text):
     return {
         "title": title or path.stem,
         "tags": knowledge_field(text, "tags"),
-        "tokens": sorted(set(re.findall(r"[a-z0-9]+", text.lower()))),
+        "tokens": sorted(knowledge_tokens(text)),
     }
 
 
@@ -667,9 +676,33 @@ def sync_knowledge_index(kdir, max_depth=0):
     return conn
 
 
+KNOWLEDGE_README = """# Shared knowledge base
+
+One entry per verified reusable solution, written by
+`orchestrator.py knowledge add` and reusable from any project/tab.
+This README is documentation, not an entry (excluded from search).
+
+`.index.db` is a disposable sqlite search index regenerated on demand;
+safe to delete. Entries are Markdown: title, id/created/source/tags
+metadata, then Problem / Solution / Evidence sections. Treat entries
+as hints and re-verify against the current codebase before reusing.
+"""
+
+
 def cmd_knowledge_add(args):
     kdir = knowledge_dir(args.knowledge_dir)
     kdir.mkdir(parents=True, exist_ok=True)
+    readme = kdir / "README.md"
+    if not readme.exists():
+        readme.write_text(KNOWLEDGE_README, encoding="utf-8")
+    for path, _rel, _mtime_ns, _size in knowledge_scan(kdir):
+        existing = parse_knowledge_entry(path, path.read_text(encoding="utf-8"))["title"]
+        if existing.lower() == args.title.strip().lower():
+            print(
+                f"WARNING: entry with this title already exists: {path.stem}",
+                file=sys.stderr,
+            )
+            break
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     entry_id = f"{stamp}-{slugify(args.title, fallback='entry')}"
     created = datetime.now().astimezone().isoformat(timespec="seconds")
@@ -720,7 +753,7 @@ def cmd_knowledge_list(args):
 
 def cmd_knowledge_search(args):
     kdir = knowledge_dir(args.knowledge_dir)
-    tokens = re.findall(r"[a-z0-9]+", " ".join(args.query).lower())
+    tokens = sorted(knowledge_tokens(" ".join(args.query)))
     if not kdir.is_dir() or not tokens:
         return 0
     candidates = None
@@ -785,7 +818,12 @@ def cmd_serve(args):
     root = repo_root(args.repo)
     orch_root = orchestrator_root(root)
     orch_root.mkdir(parents=True, exist_ok=True)
-    server = ThreadingHTTPServer((args.host, args.port), make_handler(orch_root))
+    try:
+        server = ThreadingHTTPServer((args.host, args.port), make_handler(orch_root))
+    except OSError as exc:
+        raise SystemExit(
+            f"ERROR: cannot bind {args.host}:{args.port} ({exc}); pick another --port"
+        )
     print(f"ARTIFACT_VIEWER=http://{args.host}:{args.port}/", flush=True)
     print(f"ARTIFACT_ROOT={orch_root}", flush=True)
     try:
@@ -798,6 +836,13 @@ def cmd_serve(args):
 # --------------------------------------------------------------------------
 
 def main(argv=None):
+    # Always emit UTF-8: on Windows the default console codepage would
+    # otherwise mangle non-ASCII output (e.g. Vietnamese knowledge titles).
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8")
+        except (AttributeError, OSError, ValueError):
+            pass
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version", action="version", version=f"%(prog)s {VERSION}")
     sub = parser.add_subparsers(dest="command", required=True)
