@@ -177,6 +177,18 @@ To open whole drives, prefer enumerating roots
 explicit denies for credential dirs (`~/.ssh/*`, cloud configs).
 Denying `shell` outright is the reliable fence for read-only agents.
 
+**Safety baseline (applied by default on install).** The installer adds
+a marked (`orchestrator-safety-baseline`) permission block to your
+global config: prompt before any access outside the project, deny
+credential directories (`~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.kube`,
+`~/.config/gh`), and prompt before destructive shell commands
+(`git push`, `git reset --hard`, `rm`/`Remove-Item`, `format`,
+`shutdown`, `reg`, …) or edits to OpenCode's own config. It is
+idempotent and backed up, can be skipped with `--no-safety-baseline`,
+and is deliberately left in place by uninstall (delete the marked
+block to opt out later). Normal in-project work and safe commands
+(`git status`, running tests) stay prompt-free.
+
 ### Project layout
 
 ```text

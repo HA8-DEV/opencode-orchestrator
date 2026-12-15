@@ -27,6 +27,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Lookup is sqlite-indexed with an optional `--max-depth` subfolder
   scan (default: top level only); measured warm search over 5,000
   synthetic entries dropped from ~2s (full scan) to ~0.55s.
+- Installer-applied safety permission baseline (marked
+  `orchestrator-safety-baseline` block in the global config): prompt
+  before accessing paths outside the project, deny credential
+  directories, and prompt before destructive shell commands or edits
+  to OpenCode's own config. Idempotent, backed up, skippable via
+  `--no-safety-baseline`, and left in place by uninstall.
 
 ## [1.1.0] - 2026-12-14
 

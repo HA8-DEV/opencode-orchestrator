@@ -100,8 +100,8 @@ def main():
         config.mkdir(parents=True)
         (config / "opencode.jsonc").write_text("", encoding="utf-8")
         run_install(config)
-        data = json.loads((config / "opencode.jsonc").read_text(encoding="utf-8"))
-        assert data["default_agent"] == "orchestrator"
+        text = (config / "opencode.jsonc").read_text(encoding="utf-8")
+        assert '"default_agent": "orchestrator"' in text
 
     # inserting into an empty-object strict-JSON config keeps it valid JSON
     with tempfile.TemporaryDirectory(prefix="orchestrator-install-test4-") as tmp:
@@ -173,6 +173,46 @@ def main():
         assert mine.is_file()
         data = json.loads(manifest.read_text(encoding="utf-8"))
         assert "agents/removed-agent.md" not in data["files"]
+
+    # safety baseline: applied on install, idempotent, preserves existing rules
+    with tempfile.TemporaryDirectory(prefix="orchestrator-install-test8-") as tmp:
+        config = pathlib.Path(tmp) / "opencode"
+        config.mkdir(parents=True)
+        cfg = config / "opencode.jsonc"
+        cfg.write_text(
+            '{\n  "permissions": [\n'
+            '    { "action": "read", "resource": "src/**", "effect": "allow" }\n'
+            "  ]\n}\n",
+            encoding="utf-8",
+        )
+        run_install(config, "--dry-run")
+        assert "orchestrator-safety-baseline" not in cfg.read_text(encoding="utf-8")
+        run_install(config)
+        text = cfg.read_text(encoding="utf-8")
+        assert text.count("orchestrator-safety-baseline") == 1
+        assert '"external_directory"' in text and '"ask"' in text
+        assert '"~/.ssh/*"' in text and '"deny"' in text
+        assert '"src/**"' in text, "pre-existing rule must be preserved"
+        run_install(config)
+        assert cfg.read_text(encoding="utf-8").count("orchestrator-safety-baseline") == 1
+
+        # no permissions key at all (plain .json): baseline creates the array
+        (config / "opencode.json").write_text('{"theme": "x"}\n', encoding="utf-8")
+        (config / "opencode.jsonc").unlink()
+        run_install(config)
+        text = (config / "opencode.json").read_text(encoding="utf-8")
+        assert '"external_directory"' in text
+        assert '"default_agent": "orchestrator"' in text
+        # strict JSON: no comment lines may be introduced into .json files
+        assert "orchestrator-safety-baseline" not in text
+        assert json.loads(text)["permissions"]
+
+        # opt-out flag leaves the config untouched
+        (config / "opencode.json").write_text('{"theme": "x"}\n', encoding="utf-8")
+        run_install(config, "--no-safety-baseline")
+        assert '"external_directory"' not in (
+            config / "opencode.json"
+        ).read_text(encoding="utf-8")
 
     print("ALL_TESTS_OK=True")
 

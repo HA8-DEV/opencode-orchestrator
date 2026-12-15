@@ -13,9 +13,15 @@ Update behaviour:
     Your own agent files are never touched.
   * Uninstall removes identical-to-shipped files outright, but locally
     modified files are preserved as .bak-* backups instead of deleted.
+  * Install also applies a marked safety permission baseline to the
+    global config unless --no-safety-baseline: prompt before touching
+    paths outside the project, deny credential directories, and prompt
+    before destructive shell commands or edits to OpenCode's own
+    config. Uninstall deliberately leaves the baseline in place.
 
 Usage:
     python install.py [--config-dir PATH] [--dry-run] [--uninstall]
+                      [--no-safety-baseline]
 """
 
 import argparse
@@ -170,6 +176,194 @@ def set_default_agent(config_path, value, dry_run):
     print(f"  set default_agent={value}: {config_path}")
 
 
+SAFETY_MARKER = "orchestrator-safety-baseline"
+SAFETY_RULES = [
+    {"action": "external_directory", "resource": "*", "effect": "ask"},
+    {"action": "read", "resource": "~/.ssh/*", "effect": "deny"},
+    {"action": "edit", "resource": "~/.ssh/*", "effect": "deny"},
+    {"action": "read", "resource": "~/.gnupg/*", "effect": "deny"},
+    {"action": "edit", "resource": "~/.gnupg/*", "effect": "deny"},
+    {"action": "read", "resource": "~/.aws/*", "effect": "deny"},
+    {"action": "edit", "resource": "~/.aws/*", "effect": "deny"},
+    {"action": "read", "resource": "~/.kube/*", "effect": "deny"},
+    {"action": "edit", "resource": "~/.kube/*", "effect": "deny"},
+    {"action": "read", "resource": "~/.config/gh/*", "effect": "deny"},
+    {"action": "edit", "resource": "~/.config/gh/*", "effect": "deny"},
+    {"action": "edit", "resource": "~/.config/opencode/*", "effect": "ask"},
+    {"action": "shell", "resource": "git push*", "effect": "ask"},
+    {"action": "shell", "resource": "git reset --hard*", "effect": "ask"},
+    {"action": "shell", "resource": "rm *", "effect": "ask"},
+    {"action": "shell", "resource": "Remove-Item*", "effect": "ask"},
+    {"action": "shell", "resource": "del *", "effect": "ask"},
+    {"action": "shell", "resource": "format *", "effect": "ask"},
+    {"action": "shell", "resource": "shutdown*", "effect": "ask"},
+    {"action": "shell", "resource": "reg *", "effect": "ask"},
+    {"action": "shell", "resource": "icacls *", "effect": "ask"},
+    {"action": "shell", "resource": "net user *", "effect": "ask"},
+]
+
+
+def _jsonc_skip_string(text, start):
+    """Index just past the closing quote of the string starting at start."""
+    i = start + 1
+    while i < len(text):
+        if text[i] == "\\":
+            i += 2
+            continue
+        if text[i] == '"':
+            return i + 1
+        i += 1
+    return len(text)
+
+
+def _jsonc_skip_trivia(text, i):
+    while i < len(text):
+        if text[i] in " \t\r\n":
+            i += 1
+        elif text.startswith("//", i):
+            nl = text.find("\n", i)
+            i = len(text) if nl == -1 else nl + 1
+        elif text.startswith("/*", i):
+            end = text.find("*/", i + 2)
+            i = len(text) if end == -1 else end + 2
+        else:
+            break
+    return i
+
+
+def _matching_bracket(text, open_idx):
+    """Index of the ']' matching the '[' at open_idx, or -1."""
+    depth = 0
+    i = open_idx
+    while i < len(text):
+        ch = text[i]
+        if ch == '"':
+            i = _jsonc_skip_string(text, i)
+            continue
+        if text.startswith("//", i) or text.startswith("/*", i):
+            i = _jsonc_skip_trivia(text, i)
+            continue
+        if ch == "[":
+            depth += 1
+        elif ch == "]":
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return -1
+
+
+def find_permissions_array(text):
+    """(open_idx, close_idx) of the top-level "permissions" array, or None."""
+    depth = 0
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if text.startswith("//", i) or text.startswith("/*", i):
+            i = _jsonc_skip_trivia(text, i)
+            continue
+        if ch == '"':
+            end_str = _jsonc_skip_string(text, i)
+            token = text[i + 1 : end_str - 1] if end_str - i >= 2 else ""
+            if token.replace("\\", "") == "permissions" and depth == 1:
+                j = _jsonc_skip_trivia(text, end_str)
+                if j < len(text) and text[j] == ":":
+                    j = _jsonc_skip_trivia(text, j + 1)
+                    if j < len(text) and text[j] == "[":
+                        close = _matching_bracket(text, j)
+                        return (j, close) if close != -1 else None
+            i = end_str
+            continue
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+        i += 1
+    return None
+
+
+def _parse_jsonc(text):
+    stripped_chars = []
+    i = 0
+    while i < len(text):
+        if text[i] == '"':
+            end_str = _jsonc_skip_string(text, i)
+            stripped_chars.append(text[i:end_str])
+            i = end_str
+            continue
+        if text.startswith("//", i) or text.startswith("/*", i):
+            i = _jsonc_skip_trivia(text, i)
+            continue
+        stripped_chars.append(text[i])
+        i += 1
+    stripped = re.sub(r",(\s*[}\]])", r"\1", "".join(stripped_chars))
+    return json.loads(stripped)
+
+
+SAFETY_SENTINEL = json.dumps(SAFETY_RULES[0])
+
+
+def safety_rules_text(indent, include_comment=True):
+    lines = []
+    if include_comment:
+        lines.append(
+            f"{indent}// >> {SAFETY_MARKER} (added by install.py; delete this block to opt out)"
+        )
+    rule_lines = [indent + json.dumps(rule) for rule in SAFETY_RULES]
+    lines.append(",\n".join(rule_lines))
+    return "\n".join(lines)
+
+
+def ensure_safety_baseline(config_path, dry_run):
+    if not config_path.exists():
+        print(f"  skip (safety baseline: no config file yet): {config_path}")
+        return
+    text = config_path.read_text(encoding="utf-8")
+    # Idempotency: the marker comment (JSONC only) or the sentinel rule.
+    # Strict-JSON (.json) files get no comment line, so the parsed
+    # result stays valid JSON there.
+    if SAFETY_MARKER in text or SAFETY_SENTINEL in text:
+        print(f"  skip (safety baseline already applied): {config_path}")
+        return
+    include_comment = config_path.suffix.lower() == ".jsonc"
+    found = find_permissions_array(text)
+    if found is not None:
+        open_idx, close_idx = found
+        rules = safety_rules_text("  ", include_comment)
+        if text[open_idx + 1 : close_idx].strip() == "":
+            new_text = text[:close_idx] + "\n" + rules + "\n" + text[close_idx:]
+        else:
+            j = close_idx - 1
+            while text[j] in " \t\r\n":
+                j -= 1
+            prefix = "" if text[j] == "," else ","
+            new_text = text[:close_idx] + prefix + "\n" + rules + "\n" + text[close_idx:]
+    else:
+        brace = text.find("{")
+        if brace == -1:
+            print(f"  skip (safety baseline: no opening brace in {config_path})")
+            return
+        block = f'"permissions": [\n{safety_rules_text("    ", include_comment)}\n  ]'
+        suffix = "" if text[brace + 1 :].lstrip().startswith("}") else ","
+        new_text = text[: brace + 1] + f"\n  {block}{suffix}" + text[brace + 1 :]
+    try:
+        _parse_jsonc(new_text)
+    except ValueError as exc:
+        raise SystemExit(
+            f"ERROR: refusing to modify {config_path}: result would not parse ({exc})"
+        )
+    if dry_run:
+        print(f"  [dry-run] would apply safety baseline to {config_path}")
+        return
+    backup_file(config_path, dry_run=False)
+    make_writable(config_path)
+    config_path.write_text(new_text, encoding="utf-8")
+    print(
+        f"  safety baseline applied: {config_path} "
+        "(ask outside project, deny credential dirs, ask destructive shell)"
+    )
+
+
 def shipped_agents():
     return sorted((ROOT / "agents").glob("*.md"))
 
@@ -217,7 +411,7 @@ def write_manifest(config_dir, rel_paths, dry_run):
     print(f"  manifest: {path}")
 
 
-def install(config_dir, dry_run):
+def install(config_dir, dry_run, apply_safety=True):
     print(f"Installing into: {config_dir}")
     for src in shipped_agents():
         copy_file(src, config_dir / "agents" / src.name, dry_run)
@@ -238,6 +432,10 @@ def install(config_dir, dry_run):
             retire_file(config_dir / rel, None, dry_run)
     write_manifest(config_dir, rel_paths, dry_run)
     set_default_agent(pick_config_file(config_dir), "orchestrator", dry_run)
+    if apply_safety:
+        ensure_safety_baseline(pick_config_file(config_dir), dry_run)
+    else:
+        print("  skip (safety baseline disabled via --no-safety-baseline)")
     print("Done. Restart OpenCode and start a new session (Orchestrator is the default agent).")
 
 
@@ -263,7 +461,10 @@ def uninstall(config_dir, dry_run):
             set_default_agent(config_path, "build", dry_run)
     print(
         "Done. Restart OpenCode. Locally modified files were preserved as "
-        ".bak-* backups; your project .orchestrator/ data was not touched."
+        ".bak-* backups; your project .orchestrator/ data was not touched. "
+        "The safety-baseline permissions block (if applied) is deliberately "
+        "left in place; delete the orchestrator-safety-baseline block from "
+        "your config to remove it."
     )
 
 
@@ -273,6 +474,8 @@ def main(argv=None):
                         help="OpenCode config dir (default: ~/.config/opencode)")
     parser.add_argument("--dry-run", action="store_true", help="print actions without writing")
     parser.add_argument("--uninstall", action="store_true", help="remove installed files")
+    parser.add_argument("--no-safety-baseline", action="store_true",
+                        help="do not add the ask-before-dangerous permission baseline")
     parser.add_argument("--version", action="version", version=f"%(prog)s {VERSION}")
     args = parser.parse_args(argv)
 
@@ -280,7 +483,7 @@ def main(argv=None):
     if args.uninstall:
         uninstall(config_dir, args.dry_run)
     else:
-        install(config_dir, args.dry_run)
+        install(config_dir, args.dry_run, apply_safety=not args.no_safety_baseline)
     return 0
 
 
