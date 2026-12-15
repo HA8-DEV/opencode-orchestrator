@@ -67,6 +67,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a backup before every write and `provider/model[#variant]`
   validation — the supported way to change or drop a pin instead of
   hand-editing frontmatter.
+- `/edit-agent` slash command: shows an agent's current config,
+  proposes the exact diff, waits for confirmation, then delegates the
+  edit (with backup) and verifies the resolved config — model-only
+  changes route through `orchestrator.py model set|unset`.
 
 ## [1.1.0] - 2026-12-14
 

@@ -46,6 +46,8 @@ def main():
             assert (config / "agents" / name).is_file(), name
         for name in COMMANDS:
             assert (config / "commands" / name).is_file(), name
+        edit_agent = (config / "commands" / "edit-agent.md").read_text(encoding="utf-8")
+        assert "agent: orchestrator" in edit_agent and "$ARGUMENTS" in edit_agent
         assert (config / "scripts" / "orchestrator.py").is_file()
         manifest = json.loads(
             (config / ".opencode-orchestrator-manifest.json").read_text(encoding="utf-8")

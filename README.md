@@ -59,7 +59,7 @@ cd opencode-orchestrator
 
 The installer copies `agents/*.md` → `~/.config/opencode/agents/`,
 `commands/*.md` → `~/.config/opencode/commands/` (the `/boost`,
-`/swarm` and `/teamwork` slash commands),
+`/swarm`, `/teamwork` and `/edit-agent` slash commands),
 `scripts/orchestrator.py` → `~/.config/opencode/scripts/`, backs up any
 overwritten files, and sets `"default_agent": "orchestrator"` in your
 `opencode.json(c)`. Restart OpenCode and start a new session.
@@ -203,7 +203,7 @@ prompt (and OS ACLs) remain the real fence for `shell`.
 
 ```text
 agents/            orchestrator + the subagents it routes to
-commands/          /boost /swarm /teamwork slash commands
+commands/          /boost /swarm /teamwork /edit-agent slash commands
 scripts/           orchestrator.py (init/record/worktree/serve)
 docs/ARCHITECTURE.md
 tests/             end-to-end tests for the helper and installer
