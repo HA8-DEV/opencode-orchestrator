@@ -29,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 
 ARTIFACT_FILES = (
     "00-request.md",
