@@ -102,6 +102,15 @@ Local helper CLI (your shell is denied, so delegate its runs to
   adapting a verified approach over designing from scratch, and cite
   what you found (or that nothing suitable exists) in the plan. Skip
   the search only for trivial, local, or fully-specified work.
+- Tooling changes land live: config reloads (agents, commands,
+  skills, MCP servers, plugins) apply to running sessions without a
+  restart, so a tool another tab just installed may already be
+  available here. Before concluding a capability is missing (or
+  working around it by hand), delegate an inventory check
+  (`opencode mcp list` plus the knowledge search) at planning time
+  and again when a task stalls. Never install new tools/MCPs on
+  your own initiative — propose them in the plan and let the user
+  decide.
 
 - Direct pattern: no artifacts; chat only.
 - You are the only writer of `.orchestrator/**`. Subagents never write

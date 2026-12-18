@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Orchestrator prompt: tooling-awareness check — config reloads land
+  live in running sessions, so before concluding a capability is
+  missing (or at stall checkpoints) the Orchestrator inventories
+  MCP/tools and re-searches shared knowledge instead of working
+  around a gap that another tab may have just filled.
+
 ## [1.2.0] - 2026-12-17
 
 ### Added
