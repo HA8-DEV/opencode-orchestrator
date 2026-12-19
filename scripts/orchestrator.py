@@ -7,6 +7,7 @@ Subcommands:
   worktree  Create/list/remove per-task git worktrees
   serve     Localhost artifact viewer (board + markdown artifacts)
   status    Per-task progress check: last-update age + STALE flags
+  watch     Poll progress every few minutes, alerting on stale tasks
   model     Per-agent model pin: list/show/set/unset
   knowledge Shared cross-project memory: add/list/search/show entries
 
@@ -999,6 +1000,60 @@ def cmd_model_unset(args):
     return 0
 
 
+def watch_tick(run_dir, stale_after_minutes, now_ts):
+    """One progress snapshot: (per-task lines, all_terminal, stale_tasks)."""
+    board = run_dir / "02-progress.md"
+    board_mtime = board.stat().st_mtime if board.exists() else None
+    lines = []
+    all_terminal = True
+    stale_tasks = []
+    for row in parse_board_rows(run_dir):
+        last = task_last_update(run_dir, row["task"]) or board_mtime
+        age_min = int((now_ts - last) // 60) if last is not None else -1
+        terminal = row["status"].strip().lower() in TERMINAL_STATUSES
+        if not terminal:
+            all_terminal = False
+        stale = (not terminal) and age_min >= stale_after_minutes
+        if stale:
+            stale_tasks.append(row["task"])
+        lines.append(
+            f"TASK={row['task']} STATUS={row['status']} AGE_MIN={age_min} STALE={stale}"
+        )
+    return lines, all_terminal, stale_tasks
+
+
+def cmd_watch(args):
+    run_dir = locate_run(args.repo, args.run)
+    deadline = time.time() + args.max_minutes * 60 if args.max_minutes > 0 else None
+    announced_stale = set()
+    tick = 0
+    while True:
+        tick += 1
+        now = time.time()
+        lines, all_terminal, stale_tasks = watch_tick(
+            run_dir, args.stale_after_minutes, now
+        )
+        stamp = datetime.fromtimestamp(now).astimezone().isoformat(timespec="seconds")
+        print(f"WATCH tick={tick} at={stamp} run={args.run}", flush=True)
+        for line in lines:
+            print(f"  {line}", flush=True)
+        for task in stale_tasks:
+            if task not in announced_stale:
+                print(
+                    f"ALERT stale task: {task} "
+                    f"(no report/heartbeat for {args.stale_after_minutes}+ min)",
+                    flush=True,
+                )
+        announced_stale &= set(stale_tasks)
+        if all_terminal:
+            print("WATCH done: all tasks terminal", flush=True)
+            return 0
+        if deadline is not None and now >= deadline:
+            print("WATCH timeout: max-minutes reached", flush=True)
+            return 0
+        time.sleep(max(args.interval_minutes, 0.0) * 60)
+
+
 def cmd_serve(args):
     root = repo_root(args.repo)
     orch_root = orchestrator_root(root)
@@ -1116,6 +1171,19 @@ def main(argv=None):
     p_status.add_argument("--run", required=True)
     p_status.add_argument("--stale-after-minutes", type=int, default=15)
     p_status.set_defaults(func=cmd_status)
+
+    p_watch = sub.add_parser("watch", help="poll progress until all tasks finish")
+    p_watch.add_argument("--repo", default=".")
+    p_watch.add_argument("--run", required=True)
+    p_watch.add_argument("--interval-minutes", type=float, default=5)
+    p_watch.add_argument("--stale-after-minutes", type=int, default=15)
+    p_watch.add_argument(
+        "--max-minutes",
+        type=float,
+        default=0,
+        help="stop after N minutes (0 = until all tasks terminal)",
+    )
+    p_watch.set_defaults(func=cmd_watch)
 
     p_model = sub.add_parser("model", help="per-agent model pin config")
     p_model.add_argument(

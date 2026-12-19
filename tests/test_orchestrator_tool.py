@@ -185,6 +185,34 @@ def main():
     )
     assert proc.returncode != 0, proc.stdout
 
+    # watch: stale in-progress task alerts once, then max-minutes stops it;
+    # once every task is terminal it exits with WATCH done
+    proc = run(
+        [
+            sys.executable, str(SCRIPT), "watch",
+            "--repo", str(REPO), "--run", run_id,
+            "--interval-minutes", "0.01", "--max-minutes", "0.02",
+        ]
+    )
+    assert "ALERT stale task: T2" in proc.stdout, proc.stdout
+    assert "WATCH timeout" in proc.stdout, proc.stdout
+    run(
+        [
+            sys.executable, str(SCRIPT), "record",
+            "--repo", str(REPO), "--run", run_id,
+            "--task", "T2", "--owner", "debugger", "--status", "done",
+            "--summary", "finished",
+        ]
+    )
+    proc = run(
+        [
+            sys.executable, str(SCRIPT), "watch",
+            "--repo", str(REPO), "--run", run_id,
+            "--interval-minutes", "0.01", "--max-minutes", "0.02",
+        ]
+    )
+    assert "WATCH done" in proc.stdout, proc.stdout
+
     # knowledge: shared cross-project memory in an isolated dir
     kdir = BASE / "knowledge"
 

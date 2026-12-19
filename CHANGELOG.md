@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   missing (or at stall checkpoints) the Orchestrator inventories
   MCP/tools and re-searches shared knowledge instead of working
   around a gap that another tab may have just filled.
+- `orchestrator.py watch` polls progress every `--interval-minutes`
+  (default 5) with one-shot STALE alerts and a clean exit when all
+  tasks are terminal; §8 now has long/parallel runs start it in the
+  background before spawning workers, so a silent or stuck subagent
+  surfaces on a timer instead of being waited on indefinitely.
 
 ## [1.2.0] - 2026-12-17
 

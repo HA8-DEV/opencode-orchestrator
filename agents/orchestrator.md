@@ -305,6 +305,12 @@ verification actually run with output/counts, risks/blockers.
     on the board, and continue with other tasks. Never wait unbounded,
     never spawn a duplicate for a task you have not first marked
     stale/failed, and never invent its result.
+  - For long or parallel runs, delegate starting
+    `orchestrator.py watch --repo . --run <run>` (via `git-manager`)
+    in the background BEFORE spawning workers, and read its
+    tick/ALERT lines at every checkpoint. The watch cannot unstick a
+    hung call — it makes silence visible on a timer instead of
+    discovered by accident.
 - Follow up an idle subagent by resuming its session with new
   instructions (retains its context). A killed/failed session cannot be
   resumed: re-issue as a new brief containing everything needed.

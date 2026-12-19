@@ -99,6 +99,7 @@ python ~/.config/opencode/scripts/orchestrator.py serve           --repo .   # h
 python ~/.config/opencode/scripts/orchestrator.py knowledge add --title "Fix X" --problem "..." --solution "..." --tags "a,b" --evidence "..."
 python ~/.config/opencode/scripts/orchestrator.py knowledge search <keywords>   # shared across folders/tabs
 python ~/.config/opencode/scripts/orchestrator.py status --repo . --run <run>   # task progress/staleness check
+python ~/.config/opencode/scripts/orchestrator.py watch --repo . --run <run>    # poll every 5 min, ALERT on stale tasks
 python ~/.config/opencode/scripts/orchestrator.py model list                    # per-agent model pins
 python ~/.config/opencode/scripts/orchestrator.py model set planner opencode/big-pickle
 python ~/.config/opencode/scripts/orchestrator.py model unset tester            # back to inheriting the session model
