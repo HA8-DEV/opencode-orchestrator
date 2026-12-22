@@ -19,6 +19,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tasks are terminal; §8 now has long/parallel runs start it in the
   background before spawning workers, so a silent or stuck subagent
   surfaces on a timer instead of being waited on indefinitely.
+- `orchestrator.py knowledge remove <id>` deletes a knowledge entry by
+  ID or unique prefix and removes it from `.index.db`.
+- `orchestrator.py serve` renders Markdown tables as real HTML `<table>`
+  elements and displays a live per-task status table (`Age (min)` and
+  `STALE`/`ACTIVE`/`DONE` badges) on run pages.
+- `orchestrator.py model set|unset` prunes older `.bak-*` backups beyond
+  the newest 5 per agent file.
+
+### Fixed
+
+- `orchestrator.py watch` now records announced stale tasks so alerts
+  are one-shot per stale episode, keeps polling when the board is still
+  empty before workers spawn, and treats `failed` as a terminal status.
 
 ## [1.2.0] - 2026-12-17
 

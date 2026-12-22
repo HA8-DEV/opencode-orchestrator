@@ -105,9 +105,14 @@ def main():
     spec = importlib.util.spec_from_file_location("orchestrator_tool", SCRIPT)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    rendered = mod.render_markdown("# Hello\n\n<script>alert(1)</script>\n\n- a **b**\n")
+    rendered = mod.render_markdown(
+        "# Hello\n\n<script>alert(1)</script>\n\n- a **b**\n\n"
+        "| A | B |\n|---|---|\n| 1 | <b>x</b> |\n"
+    )
     assert "<h1>Hello</h1>" in rendered and "&lt;script&gt;" in rendered, rendered
     assert "<strong>b</strong>" in rendered, rendered
+    assert "<table>" in rendered and "<thead>" in rendered, rendered
+    assert "<th>A</th>" in rendered and "<td>&lt;b&gt;x&lt;/b&gt;</td>" in rendered, rendered
 
     port = free_port()
     server = subprocess.Popen(
@@ -136,6 +141,8 @@ def main():
 
         status, data = get(f"/run/{run_id}/")
         assert status == 200 and "02-progress" in data, (status, data[:500])
+        assert "<h2>Live status</h2>" in data and "<table>" in data, data
+        assert "badge-done" in data, data
         status, data = get(f"/run/{run_id}/02-progress.md")
         assert status == 200 and "T1" in data, (status, data[:500])
         status, data = get(f"/run/{run_id}/reports/T1.md")
@@ -179,6 +186,8 @@ def main():
         ]
     )
     assert "TASK=T2" in proc.stdout and "STALE=True" in proc.stdout, proc.stdout
+    stale_html = mod.render_live_status_html(run_dir, stale_after_minutes=15)
+    assert "badge-stale" in stale_html and "STALE" in stale_html, stale_html
     proc = run(
         [sys.executable, str(SCRIPT), "status", "--repo", str(REPO), "--run", "no-such-run"],
         check=False,
@@ -337,6 +346,19 @@ def main():
     )
     assert "WARNING" in proc.stderr, proc.stderr
 
+    # remove: deletes entry by unique prefix and drops it from sqlite index
+    proc = knowledge("remove", entry_id[:-3])
+    assert f"REMOVED_ID={entry_id}" in proc.stdout, proc.stdout
+    assert not (kdir / f"{entry_id}.md").exists()
+    proc = knowledge("show", entry_id, check=False)
+    assert proc.returncode != 0, proc.stdout
+    proc = knowledge("search", "single-flight")
+    assert entry_id not in proc.stdout, proc.stdout
+    proc = knowledge("search", "sourdough")
+    assert "Bake sourdough starter" in proc.stdout, proc.stdout
+    proc = knowledge("remove", "no-such-entry", check=False)
+    assert proc.returncode != 0, proc.stdout
+
     # model: per-agent pin config on an isolated agents dir
     agents_dir = BASE / "agents-model-test"
     agents_dir.mkdir(parents=True)
@@ -375,6 +397,11 @@ def main():
     assert proc.returncode != 0, proc.stdout
     proc = model("show", "ghost", check=False)
     assert proc.returncode != 0, proc.stdout
+
+    # backup pruning: model set/unset keeps at most 5 newest backups per agent
+    for idx in range(7):
+        model("set", "beta", f"opencode/model-{idx}")
+    assert len(list(agents_dir.glob("beta.md.bak-*"))) == 5
 
     print("ALL_TESTS_OK=True")
 

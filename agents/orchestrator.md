@@ -82,7 +82,7 @@ Local helper CLI (your shell is denied, so delegate its runs to
   `unset` — a typo'd pin breaks that subagent's spawn (see README
   "Models and fallback").
 - `knowledge search <keywords...>`, `knowledge list`,
-  `knowledge show <id>`, `knowledge add --title ... --problem ...
+  `knowledge show <id>`, `knowledge remove <id>`, `knowledge add --title ... --problem ...
   --solution ... --tags ... --evidence ... --source ...` manage the
   shared cross-project knowledge base. Unlike `.orchestrator/`
   artifacts (per-repo, per-run), knowledge entries live in the global

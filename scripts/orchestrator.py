@@ -9,7 +9,7 @@ Subcommands:
   status    Per-task progress check: last-update age + STALE flags
   watch     Poll progress every few minutes, alerting on stale tasks
   model     Per-agent model pin: list/show/set/unset
-  knowledge Shared cross-project memory: add/list/search/show entries
+  knowledge Shared cross-project memory: add/list/search/show/remove entries
 
 Only stdlib is used. The viewer binds to 127.0.0.1 by default and only
 exposes .orchestrator artifacts of the selected repository.
@@ -382,7 +382,7 @@ def inline_md(text):
 
 
 def render_markdown(text):
-    out, code, in_code, in_list = [], [], False, False
+    out, code, table_rows, in_code, in_list = [], [], [], False, False
 
     def close_list():
         nonlocal in_list
@@ -390,9 +390,34 @@ def render_markdown(text):
             out.append("</ul>")
             in_list = False
 
+    def is_table_sep(row):
+        return bool(row) and all(
+            set(cell) <= {"-", ":", " "} and "-" in cell for cell in row
+        )
+
+    def flush_table():
+        if not table_rows:
+            return
+        out.append("<table>")
+        if len(table_rows) >= 2 and is_table_sep(table_rows[1]):
+            header = "".join(f"<th>{inline_md(cell)}</th>" for cell in table_rows[0])
+            out.append(f"<thead><tr>{header}</tr></thead>")
+            body_rows = table_rows[2:]
+        else:
+            body_rows = table_rows
+        if body_rows:
+            out.append("<tbody>")
+            for row in body_rows:
+                cells = "".join(f"<td>{inline_md(cell)}</td>" for cell in row)
+                out.append(f"<tr>{cells}</tr>")
+            out.append("</tbody>")
+        out.append("</table>")
+        table_rows.clear()
+
     for raw in text.splitlines():
         line = raw.rstrip()
         if line.strip().startswith("```"):
+            flush_table()
             if in_code:
                 out.append("<pre><code>" + html.escape("\n".join(code)) + "</code></pre>")
                 code, in_code = [], False
@@ -403,6 +428,12 @@ def render_markdown(text):
         if in_code:
             code.append(line)
             continue
+        if line.lstrip().startswith("|"):
+            close_list()
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            table_rows.append(cells)
+            continue
+        flush_table()
         heading = re.match(r"^(#{1,6})\s+(.*)$", line)
         if heading:
             close_list()
@@ -417,12 +448,11 @@ def render_markdown(text):
             out.append(f"<li>{inline_md(item.group(1))}</li>")
             continue
         close_list()
-        if line.strip() and not line.lstrip().startswith("|"):
+        if line.strip():
             out.append(f"<p>{inline_md(line.strip())}</p>")
-        elif line.lstrip().startswith("|"):
-            out.append(f"<p class='table-row'>{inline_md(line.strip())}</p>")
     if in_code:
         out.append("<pre><code>" + html.escape("\n".join(code)) + "</code></pre>")
+    flush_table()
     close_list()
     return "\n".join(out)
 
@@ -431,9 +461,54 @@ PAGE_CSS = """
 body{font-family:system-ui,sans-serif;margin:2rem auto;max-width:900px;padding:0 1rem;line-height:1.55;background:#0d1117;color:#e6edf3}
 a{color:#58a6ff} pre{background:#161b22;padding:1rem;overflow:auto;border-radius:8px}
 code{background:#161b22;padding:.1rem .3rem;border-radius:4px} pre code{padding:0}
-.table-row{font-family:ui-monospace,monospace;font-size:.85em;white-space:pre-wrap}
+table{border-collapse:collapse;width:100%;margin:1rem 0}
+th,td{border:1px solid #30363d;padding:.4rem .6rem;text-align:left}
+th{background:#161b22}
+.badge{display:inline-block;padding:.1rem .45rem;border-radius:999px;font-size:.8em;font-weight:600}
+.badge-stale{background:#6e1b1b;color:#ffb4b4}
+.badge-active{background:#1f3a5f;color:#9ecbff}
+.badge-done{background:#1b4721;color:#9be9a8}
 li{margin:.2rem 0} .crumb{opacity:.75;font-size:.9em}
 """
+
+
+def render_live_status_html(run_dir, stale_after_minutes=15, now_ts=None):
+    rows = parse_board_rows(run_dir)
+    if not rows:
+        return "<p><em>No tasks recorded on the board yet.</em></p>"
+    board = run_dir / "02-progress.md"
+    board_mtime = board.stat().st_mtime if board.exists() else None
+    now = time.time() if now_ts is None else now_ts
+    trs = []
+    for row in rows:
+        last = task_last_update(run_dir, row["task"])
+        if last is None:
+            last = board_mtime
+        age_min = int((now - last) // 60) if last is not None else -1
+        terminal = row["status"].strip().lower() in TERMINAL_STATUSES
+        stale = (not terminal) and age_min >= stale_after_minutes
+        if stale:
+            badge = "<span class='badge badge-stale'>STALE</span>"
+        elif terminal:
+            badge = "<span class='badge badge-done'>DONE</span>"
+        else:
+            badge = "<span class='badge badge-active'>ACTIVE</span>"
+        age_text = str(age_min) if age_min >= 0 else "-"
+        trs.append(
+            "<tr>"
+            f"<td>{html.escape(row['task'])}</td>"
+            f"<td>{html.escape(row['owner'])}</td>"
+            f"<td>{html.escape(row['status'])}</td>"
+            f"<td>{age_text}</td>"
+            f"<td>{badge}</td>"
+            "</tr>"
+        )
+    return (
+        "<h2>Live status</h2>"
+        "<table><thead><tr><th>Task</th><th>Owner</th><th>Status</th>"
+        "<th>Age (min)</th><th>Health</th></tr></thead>"
+        f"<tbody>{''.join(trs)}</tbody></table>"
+    )
 
 
 def page_html(title, body):
@@ -507,6 +582,14 @@ def make_handler(orch_root):
                 return self.send_page("Not found", "<h1>404</h1>", status=404)
 
             if len(parts) == 2:
+                stale_min = 15
+                if "stale" in query:
+                    try:
+                        parsed_stale = int(query["stale"][0])
+                        if parsed_stale >= 0:
+                            stale_min = parsed_stale
+                    except ValueError:
+                        pass
                 links = []
                 for name in ARTIFACT_FILES:
                     if (run_dir / name).is_file():
@@ -516,6 +599,7 @@ def make_handler(orch_root):
                     for rep in sorted(reports.glob("*.md")):
                         rel = f"reports/{rep.name}"
                         links.append(f"<li><a href='{quote(rel)}'>{html.escape(rel)}</a></li>")
+                live_html = render_live_status_html(run_dir, stale_after_minutes=stale_min)
                 board = run_dir / "02-progress.md"
                 board_html = (
                     render_markdown(board.read_text(encoding="utf-8", errors="replace"))
@@ -523,9 +607,10 @@ def make_handler(orch_root):
                     else "<p>No progress board yet.</p>"
                 )
                 body = (
-                    f"<p class='crumb'><a href='/'>runs</a> / {html.escape(run_name)}</p>"
+                    f"<p class='crumb'><a href='/'>runs</a> / {html.escape(run_name)}"
+                    f" · <a href=''>refresh</a></p>"
                     f"<h1>{html.escape(run_name)}</h1>"
-                    f"<ul>{''.join(links)}</ul><hr>{board_html}"
+                    f"<ul>{''.join(links)}</ul><hr>{live_html}<hr>{board_html}"
                 )
                 return self.send_page(run_name, body)
 
@@ -811,19 +896,48 @@ def cmd_knowledge_search(args):
     return 0
 
 
-def cmd_knowledge_show(args):
-    kdir = knowledge_dir(args.knowledge_dir)
+def resolve_knowledge_entry(kdir, entry_id, max_depth=0):
+    scanned = knowledge_scan(kdir, max_depth)
+    exact = [(p, rel) for p, rel, _mtime_ns, _size in scanned if p.stem == entry_id]
+    if len(exact) == 1:
+        return exact[0]
     matches = [
-        p
-        for p, _rel, _mtime_ns, _size in knowledge_scan(kdir, args.max_depth)
-        if p.stem == args.id or p.stem.startswith(args.id)
+        (p, rel)
+        for p, rel, _mtime_ns, _size in scanned
+        if p.stem.startswith(entry_id)
     ]
     if not matches:
-        raise SystemExit(f"ERROR: knowledge entry not found: {args.id}")
+        raise SystemExit(f"ERROR: knowledge entry not found: {entry_id}")
     if len(matches) > 1:
-        ids = ", ".join(p.stem for p in matches)
-        raise SystemExit(f"ERROR: ambiguous knowledge id prefix {args.id!r}: {ids}")
-    print(matches[0].read_text(encoding="utf-8").rstrip())
+        ids = ", ".join(p.stem for p, _rel in matches)
+        raise SystemExit(f"ERROR: ambiguous knowledge id prefix {entry_id!r}: {ids}")
+    return matches[0]
+
+
+def cmd_knowledge_show(args):
+    kdir = knowledge_dir(args.knowledge_dir)
+    path, _rel = resolve_knowledge_entry(kdir, args.id, args.max_depth)
+    print(path.read_text(encoding="utf-8").rstrip())
+    return 0
+
+
+def cmd_knowledge_remove(args):
+    kdir = knowledge_dir(args.knowledge_dir)
+    path, rel = resolve_knowledge_entry(kdir, args.id, args.max_depth)
+    path.unlink()
+    db_path = kdir / ".index.db"
+    if db_path.is_file():
+        try:
+            conn = sqlite3.connect(db_path)
+            try:
+                conn.execute("DELETE FROM entries WHERE rel = ?", (rel,))
+                conn.commit()
+            finally:
+                conn.close()
+        except (OSError, sqlite3.Error):
+            pass
+    print(f"REMOVED_ID={path.stem}")
+    print(f"REMOVED_PATH={path}")
     return 0
 
 
@@ -919,7 +1033,21 @@ def read_agent_frontmatter(path):
     raise SystemExit(f"ERROR: unterminated frontmatter in {path}")
 
 
-def backup_agent_file(path):
+MAX_AGENT_BACKUPS = 5
+
+
+def _agent_backup_key(path):
+    match = re.search(r"\.bak-(\d+)(?:-(\d+))?$", path.name)
+    stamp = int(match.group(1)) if match else 0
+    counter = int(match.group(2)) if match and match.group(2) else 0
+    try:
+        mtime_ns = path.stat().st_mtime_ns
+    except OSError:
+        mtime_ns = 0
+    return (mtime_ns, stamp, counter)
+
+
+def backup_agent_file(path, keep=MAX_AGENT_BACKUPS):
     stamp = datetime.now().strftime("%Y%m%d%H%M%S")
     backup = path.with_name(f"{path.name}.bak-{stamp}")
     counter = 1
@@ -928,6 +1056,16 @@ def backup_agent_file(path):
         counter += 1
     shutil.copy2(path, backup)
     print(f"BACKUP={backup}")
+    backups = sorted(
+        path.parent.glob(f"{path.name}.bak-*"),
+        key=_agent_backup_key,
+        reverse=True,
+    )
+    for old in backups[keep:]:
+        try:
+            old.unlink()
+        except OSError:
+            pass
     return backup
 
 
@@ -1169,6 +1307,9 @@ def main(argv=None):
     p_kshow = k_sub.add_parser("show", help="print one entry by id or unique prefix")
     p_kshow.add_argument("id")
     p_kshow.set_defaults(func=cmd_knowledge_show)
+    p_krm = k_sub.add_parser("remove", help="delete one entry by id or unique prefix")
+    p_krm.add_argument("id")
+    p_krm.set_defaults(func=cmd_knowledge_remove)
 
     p_status = sub.add_parser("status", help="per-task progress/staleness check")
     p_status.add_argument("--repo", default=".")
