@@ -10,12 +10,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Antigravity-style Mission Control Dashboard in `orchestrator.py serve`
-  (`--open`, `--config-dir`, `--knowledge-dir`): interactive SPA with
-  3s live polling, run progress KPIs, live focus banner, ordered steps
-  checklist, worker/task cards with pinned model & heartbeat preview,
-  approval/feedback gate (`POST /api/run/<run>/feedback` → `04-feedback.md`),
-  activity timeline (`events.jsonl`), visual evidence gallery for images
-  under `scratch/`, shared knowledge browser, and Agents & Doctor tab.
+  (`--open`, `--daemon`, `--stop`, `--config-dir`, `--knowledge-dir`):
+  interactive SPA with 3s live polling, run progress KPIs, live focus
+  banner, ordered steps checklist, worker/task cards with pinned model &
+  heartbeat preview, approval/feedback gate (`POST /api/run/<run>/feedback`
+  → `04-feedback.md`), activity timeline (`events.jsonl`), visual
+  evidence gallery for images under `scratch/`, shared knowledge browser,
+  and Agents & Doctor tab.
+- OpenCode slash commands in `commands/`: `/dashboard`, `/doctor`,
+  `/runs`, `/status`, and `/knowledge` so every feature can be invoked
+  directly from OpenCode chat.
 - New CLI subcommands: `focus`, `steps`, `heartbeat`, `feedback`,
   `runs list|clean`, `doctor [--check-models]`, `init --pattern --integrity`,
   and `--tag` filtering for `knowledge list|search`.

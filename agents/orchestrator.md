@@ -81,11 +81,11 @@ Local helper CLI (your shell is denied, so delegate its runs to
   `state.json`. Before starting implementation after a Proceed gate (or
   at checkpoints), read `04-feedback.md` / `state.json` in case the user
   approved or requested changes via the localhost dashboard.
-- `serve --repo . [--open]` starts the Antigravity-style localhost
-  Mission Control dashboard (runs, live focus, steps checklist, worker
-  cards, approval gate, visual evidence gallery, and shared knowledge).
-  You cannot start it (long-running); put the command in the plan/final
-  message for the user to run.
+- `serve --repo . [--daemon] [--open] [--stop]` starts or stops the
+  Antigravity-style localhost Mission Control dashboard (runs, live
+  focus, steps checklist, worker cards, approval gate, visual evidence
+  gallery, and shared knowledge). With `--daemon`, it detaches and
+  returns the URL/PID immediately so `/dashboard` works inside chat.
 - `status --repo . --run <run> [--stale-after-minutes 15]` reports each
   task's age since its last report/heartbeat update and flags STALE
   tasks that are not finished (the §8 progress check).

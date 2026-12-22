@@ -64,7 +64,8 @@ cd opencode-orchestrator
 
 The installer copies `agents/*.md` → `~/.config/opencode/agents/`,
 `commands/*.md` → `~/.config/opencode/commands/` (the `/boost`,
-`/swarm`, `/teamwork` and `/edit-agent` slash commands),
+`/swarm`, `/teamwork`, `/edit-agent`, `/dashboard`, `/doctor`, `/runs`,
+`/status` and `/knowledge` slash commands),
 `scripts/orchestrator.py` → `~/.config/opencode/scripts/`, backs up any
 overwritten files, and sets `"default_agent": "orchestrator"` in your
 `opencode.json(c)`. Restart OpenCode and start a new session.
@@ -100,7 +101,8 @@ python ~/.config/opencode/scripts/orchestrator.py record --repo . --run <run> \
 python ~/.config/opencode/scripts/orchestrator.py worktree create --repo . --run <run> --task T1
 python ~/.config/opencode/scripts/orchestrator.py worktree list   --repo . --run <run>
 python ~/.config/opencode/scripts/orchestrator.py worktree remove --repo . --run <run> --task T1 --delete-branch
-python ~/.config/opencode/scripts/orchestrator.py serve           --repo . --open   # http://127.0.0.1:8765/
+python ~/.config/opencode/scripts/orchestrator.py serve           --repo . --daemon --open   # http://127.0.0.1:8765/
+python ~/.config/opencode/scripts/orchestrator.py serve           --repo . --stop
 python ~/.config/opencode/scripts/orchestrator.py focus           --repo . --run <run> --phase "Coding" --text "Implementing API"
 python ~/.config/opencode/scripts/orchestrator.py steps           --repo . --run <run> --step "Plan|done" --step "Implement|in_progress"
 python ~/.config/opencode/scripts/orchestrator.py heartbeat       --repo . --run <run> --task T1 --note "tests passing"
@@ -258,7 +260,7 @@ planner/executor/tester, sửa dòng `model:` đầu file agent tương ứng tr
 Nếu một model được pin bị xóa khỏi catalog, spawn đúng subagent đó sẽ lỗi
 `Model unavailable` (agent chính không bị ảnh hưởng); CI kiểm tra hằng tuần
 rằng các model pin còn tồn tại (`python scripts/check_pinned_models.py`).
-Kèm sẵn 4 slash command `/boost`, `/swarm`, `/teamwork` và `/edit-agent` để chọn pattern hoặc chỉnh cấu hình agent ngay từ ô nhập lệnh; chạy `orchestrator.py serve --repo . --open` để mở dashboard trực quan kiểu Antigravity trên localhost.
+Kèm sẵn 9 slash command ngay trong ô nhập lệnh: `/boost`, `/swarm`, `/teamwork`, `/edit-agent`, `/dashboard` (mở dashboard trực quan kiểu Antigravity trên localhost), `/doctor`, `/runs`, `/status` và `/knowledge`.
 
 ## License
 

@@ -580,6 +580,28 @@ def main():
         except subprocess.TimeoutExpired:
             srv2.kill()
 
+    # serve --daemon / --stop lifecycle
+    daemon_port = free_port()
+    try:
+        proc = run([
+            sys.executable, str(SCRIPT), "serve",
+            "--repo", str(REPO), "--port", str(daemon_port),
+            "--daemon", "--config-dir", str(doc_cfg), "--knowledge-dir", str(kdir),
+        ])
+        assert "DAEMON=True" in proc.stdout and f"127.0.0.1:{daemon_port}" in proc.stdout, proc.stdout
+        assert (REPO / ".orchestrator" / ".dashboard.json").is_file()
+        proc2 = run([
+            sys.executable, str(SCRIPT), "serve",
+            "--repo", str(REPO), "--port", str(daemon_port), "--daemon",
+        ])
+        assert "ALREADY_RUNNING=True" in proc2.stdout, proc2.stdout
+        with urllib.request.urlopen(f"http://127.0.0.1:{daemon_port}/api/overview", timeout=2) as resp:
+            assert resp.status == 200
+    finally:
+        stop_proc = run([sys.executable, str(SCRIPT), "serve", "--repo", str(REPO), "--stop"])
+        assert "STOPPED=True" in stop_proc.stdout, stop_proc.stdout
+        assert not (REPO / ".orchestrator" / ".dashboard.json").exists()
+
     print("ALL_TESTS_OK=True")
 
 

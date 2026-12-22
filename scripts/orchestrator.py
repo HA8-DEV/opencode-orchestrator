@@ -27,6 +27,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -2545,12 +2546,147 @@ def cmd_doctor(args):
     return 1 if has_fail else 0
 
 
+def dashboard_pid_path(orch_root):
+    return orch_root / ".dashboard.json"
+
+
+def _dashboard_alive(url, expected_repo=None):
+    try:
+        req = urllib.request.Request(url.rstrip("/") + "/api/overview")
+        with urllib.request.urlopen(req, timeout=1.5) as resp:
+            if resp.status != 200:
+                return False
+            if expected_repo is None:
+                return True
+            data = json.loads(resp.read().decode("utf-8"))
+            return Path(data.get("repo", "")).resolve() == Path(expected_repo).resolve()
+    except Exception:
+        return False
+
+
+def stop_dashboard(orch_root):
+    meta_path = dashboard_pid_path(orch_root)
+    if not meta_path.is_file():
+        print("STOPPED=False")
+        return 0
+    pid = None
+    try:
+        data = json.loads(meta_path.read_text(encoding="utf-8"))
+        pid = int(data.get("pid"))
+    except (OSError, ValueError, TypeError):
+        pid = None
+    if pid:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+    try:
+        meta_path.unlink()
+    except OSError:
+        pass
+    print("STOPPED=True")
+    if pid:
+        print(f"PID={pid}")
+    return 0
+
+
 def cmd_serve(args):
     root = repo_root(args.repo)
     orch_root = orchestrator_root(root)
     orch_root.mkdir(parents=True, exist_ok=True)
+    if getattr(args, "stop", False):
+        return stop_dashboard(orch_root)
+
     cfg_dir = Path(args.config_dir).expanduser() if getattr(args, "config_dir", None) else None
     k_dir = getattr(args, "knowledge_dir", None)
+    url = f"http://{args.host}:{args.port}/"
+
+    if getattr(args, "daemon", False):
+        meta_path = dashboard_pid_path(orch_root)
+        if meta_path.is_file():
+            try:
+                saved = json.loads(meta_path.read_text(encoding="utf-8"))
+                saved_url = saved.get("url", url)
+                saved_pid = saved.get("pid")
+                if _dashboard_alive(saved_url, expected_repo=root):
+                    print("ALREADY_RUNNING=True", flush=True)
+                    print(f"ARTIFACT_VIEWER={saved_url}", flush=True)
+                    print(f"PID={saved_pid}", flush=True)
+                    if getattr(args, "open", False):
+                        webbrowser.open(saved_url)
+                    return 0
+            except (OSError, ValueError):
+                pass
+        cmd = [
+            sys.executable,
+            str(Path(__file__).resolve()),
+            "serve",
+            "--repo",
+            str(root),
+            "--host",
+            args.host,
+            "--port",
+            str(args.port),
+        ]
+        if cfg_dir is not None:
+            cmd += ["--config-dir", str(cfg_dir)]
+        if k_dir is not None:
+            cmd += ["--knowledge-dir", str(k_dir)]
+        spawn_kwargs = {}
+        if os.name == "nt":
+            spawn_kwargs["creationflags"] = (
+                subprocess.DETACHED_PROCESS
+                | subprocess.CREATE_NEW_PROCESS_GROUP
+                | getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            )
+        else:
+            spawn_kwargs["start_new_session"] = True
+        child = subprocess.Popen(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
+            **spawn_kwargs,
+        )
+        deadline = time.time() + 5.0
+        alive = False
+        while time.time() < deadline:
+            if _dashboard_alive(url, expected_repo=root):
+                alive = True
+                break
+            if child.poll() is not None:
+                break
+            time.sleep(0.15)
+        if not alive:
+            if child.poll() is None:
+                child.terminate()
+            raise SystemExit(
+                f"ERROR: dashboard failed to start on {url}; pick another --port"
+            )
+        atomic_write_text(
+            meta_path,
+            json.dumps(
+                {
+                    "pid": child.pid,
+                    "host": args.host,
+                    "port": args.port,
+                    "url": url,
+                    "repo": str(root),
+                    "started_at": iso_now(),
+                },
+                indent=2,
+            )
+            + "\n",
+        )
+        if getattr(args, "open", False):
+            webbrowser.open(url)
+        print("DAEMON=True", flush=True)
+        print(f"ARTIFACT_VIEWER={url}", flush=True)
+        print(f"PID={child.pid}", flush=True)
+        print(f"ARTIFACT_ROOT={orch_root}", flush=True)
+        return 0
+
     try:
         server = ThreadingHTTPServer(
             (args.host, args.port),
@@ -2560,7 +2696,6 @@ def cmd_serve(args):
         raise SystemExit(
             f"ERROR: cannot bind {args.host}:{args.port} ({exc}); pick another --port"
         )
-    url = f"http://{args.host}:{args.port}/"
     print(f"ARTIFACT_VIEWER={url}", flush=True)
     print(f"ARTIFACT_ROOT={orch_root}", flush=True)
     if getattr(args, "open", False):
@@ -2634,6 +2769,8 @@ def main(argv=None):
     p_serve.add_argument("--host", default="127.0.0.1")
     p_serve.add_argument("--port", type=int, default=8765)
     p_serve.add_argument("--open", action="store_true", help="open dashboard in default browser")
+    p_serve.add_argument("--daemon", action="store_true", help="start dashboard in background and return")
+    p_serve.add_argument("--stop", action="store_true", help="stop background dashboard for this repo")
     p_serve.add_argument("--config-dir", default=None)
     p_serve.add_argument("--knowledge-dir", default=None)
     p_serve.set_defaults(func=cmd_serve)
