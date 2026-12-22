@@ -25,7 +25,7 @@ def main():
     proc = subprocess.run(
         [sys.executable, str(INSTALLER), "--version"], text=True, capture_output=True
     )
-    assert proc.returncode == 0 and "1.2.0" in proc.stdout, proc.stdout + proc.stderr
+    assert proc.returncode == 0 and "1.3.0" in proc.stdout, proc.stdout + proc.stderr
 
     with tempfile.TemporaryDirectory(prefix="orchestrator-install-test-") as tmp:
         config = pathlib.Path(tmp) / "opencode"
@@ -53,7 +53,7 @@ def main():
             (config / ".opencode-orchestrator-manifest.json").read_text(encoding="utf-8")
         )
         assert all(f"commands/{name}" in manifest["files"] for name in COMMANDS)
-        assert manifest["orchestrator_version"] == "1.2.0"
+        assert manifest["orchestrator_version"] == "1.3.0"
         text = (config / "opencode.jsonc").read_text(encoding="utf-8")
         assert '"default_agent": "orchestrator"' in text
         assert "// my comment" in text and '"some/provider"' in text

@@ -36,7 +36,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 DEFAULT_PATTERN = re.compile(r'("default_agent"\s*:\s*")([^"]*)(")')
 MANIFEST_NAME = ".opencode-orchestrator-manifest.json"
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 
 
 def default_config_dir():

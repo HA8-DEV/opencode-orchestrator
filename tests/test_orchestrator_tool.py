@@ -39,7 +39,7 @@ def git(*args, cwd=REPO):
 
 def main():
     proc = run([sys.executable, str(SCRIPT), "--version"])
-    assert "1.2.0" in proc.stdout, proc.stdout + proc.stderr
+    assert "1.3.0" in proc.stdout, proc.stdout + proc.stderr
 
     REPO.mkdir(parents=True)
     git("init", "-b", "main")
