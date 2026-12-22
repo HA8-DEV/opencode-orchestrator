@@ -185,16 +185,17 @@ def main():
     )
     assert proc.returncode != 0, proc.stdout
 
-    # watch: stale in-progress task alerts once, then max-minutes stops it;
-    # once every task is terminal it exits with WATCH done
+    # watch: stale in-progress task alerts once across multiple ticks, then
+    # max-minutes stops it; once every task is terminal it exits with WATCH done
     proc = run(
         [
             sys.executable, str(SCRIPT), "watch",
             "--repo", str(REPO), "--run", run_id,
-            "--interval-minutes", "0.01", "--max-minutes", "0.02",
+            "--interval-minutes", "0.005", "--max-minutes", "0.02",
         ]
     )
-    assert "ALERT stale task: T2" in proc.stdout, proc.stdout
+    assert proc.stdout.count("WATCH tick=") >= 2, proc.stdout
+    assert proc.stdout.count("ALERT stale task: T2") == 1, proc.stdout
     assert "WATCH timeout" in proc.stdout, proc.stdout
     run(
         [
@@ -209,6 +210,52 @@ def main():
             sys.executable, str(SCRIPT), "watch",
             "--repo", str(REPO), "--run", run_id,
             "--interval-minutes", "0.01", "--max-minutes", "0.02",
+        ]
+    )
+    assert "WATCH done" in proc.stdout, proc.stdout
+
+    # watch on empty board keeps polling until max-minutes; failed is terminal
+    proc = run(
+        [
+            sys.executable, str(SCRIPT), "init",
+            "--repo", str(REPO), "--title", "Empty Watch Run",
+        ]
+    )
+    empty_kv = dict(
+        line.split("=", 1) for line in proc.stdout.strip().splitlines() if "=" in line
+    )
+    empty_run_id = empty_kv["RUN"]
+    proc = run(
+        [
+            sys.executable, str(SCRIPT), "watch",
+            "--repo", str(REPO), "--run", empty_run_id,
+            "--interval-minutes", "0.005", "--max-minutes", "0.015",
+        ]
+    )
+    assert "WATCH timeout" in proc.stdout and "WATCH done" not in proc.stdout, proc.stdout
+    run(
+        [
+            sys.executable, str(SCRIPT), "record",
+            "--repo", str(REPO), "--run", empty_run_id,
+            "--task", "T1", "--owner", "debugger", "--status", "failed",
+            "--summary", "gave up",
+        ]
+    )
+    failed_report = REPO / ".orchestrator" / empty_run_id / "reports" / "T1.md"
+    os.utime(failed_report, (old, old))
+    proc = run(
+        [
+            sys.executable, str(SCRIPT), "status",
+            "--repo", str(REPO), "--run", empty_run_id,
+            "--stale-after-minutes", "15",
+        ]
+    )
+    assert "TASK=T1" in proc.stdout and "STALE=False" in proc.stdout, proc.stdout
+    proc = run(
+        [
+            sys.executable, str(SCRIPT), "watch",
+            "--repo", str(REPO), "--run", empty_run_id,
+            "--interval-minutes", "0.005", "--max-minutes", "0.02",
         ]
     )
     assert "WATCH done" in proc.stdout, proc.stdout

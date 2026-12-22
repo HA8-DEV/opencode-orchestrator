@@ -827,7 +827,7 @@ def cmd_knowledge_show(args):
     return 0
 
 
-TERMINAL_STATUSES = {"done", "cancelled", "canceled", "complete", "completed"}
+TERMINAL_STATUSES = {"done", "cancelled", "canceled", "complete", "completed", "failed"}
 
 
 def parse_board_rows(run_dir):
@@ -1004,11 +1004,14 @@ def watch_tick(run_dir, stale_after_minutes, now_ts):
     """One progress snapshot: (per-task lines, all_terminal, stale_tasks)."""
     board = run_dir / "02-progress.md"
     board_mtime = board.stat().st_mtime if board.exists() else None
+    rows = parse_board_rows(run_dir)
     lines = []
-    all_terminal = True
+    all_terminal = bool(rows)
     stale_tasks = []
-    for row in parse_board_rows(run_dir):
-        last = task_last_update(run_dir, row["task"]) or board_mtime
+    for row in rows:
+        last = task_last_update(run_dir, row["task"])
+        if last is None:
+            last = board_mtime
         age_min = int((now_ts - last) // 60) if last is not None else -1
         terminal = row["status"].strip().lower() in TERMINAL_STATUSES
         if not terminal:
@@ -1044,6 +1047,7 @@ def cmd_watch(args):
                     f"(no report/heartbeat for {args.stale_after_minutes}+ min)",
                     flush=True,
                 )
+                announced_stale.add(task)
         announced_stale &= set(stale_tasks)
         if all_terminal:
             print("WATCH done: all tasks terminal", flush=True)
