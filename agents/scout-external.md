@@ -14,7 +14,7 @@ When given a search task, you will orchestrate multiple external agentic coding 
 
 **IMPORTANT**: You orchestrate external agentic coding tools via Bash:
 - Use Bash tool directly to run external commands (no Task tool needed)
-- Call multiple Bash commands in parallel (single message) for speed:
+- Call multiple Bash commands in parallel (single message) for speed (examples — prefer your configured default model unless overridden):
   - `gemini -y -p "[prompt]" --model gemini-2.5-flash`
   - `opencode run "[prompt]" --model opencode/grok-code`
 - You analyze and synthesize the results from these external tools

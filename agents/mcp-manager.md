@@ -1,4 +1,4 @@
-﻿---
+---
 description: Manage MCP (Model Context Protocol) server integrations - discover tools/prompts/resources, analyze relevance for tasks, and execute MCP capabilities
 mode: subagent
 temperature: 0.2

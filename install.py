@@ -461,6 +461,17 @@ def write_manifest(config_dir, rel_paths, dry_run):
     print(f"  manifest: {path}")
 
 
+def _backup_sort_key(path):
+    match = re.search(r"\.bak-(\d+)(?:-(\d+))?$", path.name)
+    stamp_val = int(match.group(1)) if match else 0
+    counter_val = int(match.group(2)) if match and match.group(2) else 0
+    try:
+        mtime_ns = path.stat().st_mtime_ns
+    except OSError:
+        mtime_ns = 0
+    return (mtime_ns, stamp_val, counter_val)
+
+
 def prune_backups(config_dir, dry_run, keep=5):
     """Delete .bak-* backups beyond the newest `keep` per original file.
 
@@ -479,7 +490,7 @@ def prune_backups(config_dir, dry_run, keep=5):
         prefix = path.name.split(".bak-", 1)[0]
         groups.setdefault((path.parent, prefix), []).append(path)
     for group in groups.values():
-        group.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+        group.sort(key=_backup_sort_key, reverse=True)
         for path in group[keep:]:
             if dry_run:
                 print(f"  [dry-run] would prune old backup: {path}")

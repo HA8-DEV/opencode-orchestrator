@@ -27,13 +27,18 @@ work safely, and verify results before reporting done.
 - **Reviewable artifacts** — per-run `00-request.md`,
   `01-implementation-plan.md`, `02-progress.md` (shared board),
   `03-walkthrough.md`, plus a worker-owned `reports/<task>.md`.
-- **Local helper CLI** (`orchestrator.py`): scaffold runs, record worker
-  reports/board rows, manage per-task **git worktrees**, serve a
-  **localhost artifact viewer**, and maintain a shared cross-project
-  **knowledge base** (`knowledge add/search/show`) so verified solutions
-  are reusable from other folders/tabs instead of being re-derived.
-  Search is sqlite-indexed and scans the top level only unless
-  `--max-depth` widens it.
+- **Local helper CLI & Antigravity-style Mission Control Dashboard**
+  (`orchestrator.py`): scaffold runs (`init --pattern --integrity`),
+  track live focus (`focus`), ordered steps (`steps`), worker
+  heartbeats (`heartbeat`), and approval gates (`feedback`); manage
+  per-task **git worktrees**; serve a **localhost Mission Control
+  dashboard** (`serve --open`, with live auto-refresh, worker cards,
+  activity timeline, visual evidence gallery, approval buttons, and
+  knowledge browser); inspect/clean runs (`runs list|clean`), run
+  environment diagnostics (`doctor`), and maintain a shared
+  cross-project **knowledge base** (`knowledge add/list/search/show/remove`
+  with `--tag` filtering). Search is sqlite-indexed and scans the top
+  level only unless `--max-depth` widens it.
 - **Conflict-safe parallelism** — exclusive file ownership, sequential
   integration points, optional worktree isolation per worker.
 - **Adversarial verification** — coder self-check → independent review →
@@ -95,7 +100,13 @@ python ~/.config/opencode/scripts/orchestrator.py record --repo . --run <run> \
 python ~/.config/opencode/scripts/orchestrator.py worktree create --repo . --run <run> --task T1
 python ~/.config/opencode/scripts/orchestrator.py worktree list   --repo . --run <run>
 python ~/.config/opencode/scripts/orchestrator.py worktree remove --repo . --run <run> --task T1 --delete-branch
-python ~/.config/opencode/scripts/orchestrator.py serve           --repo .   # http://127.0.0.1:8765/
+python ~/.config/opencode/scripts/orchestrator.py serve           --repo . --open   # http://127.0.0.1:8765/
+python ~/.config/opencode/scripts/orchestrator.py focus           --repo . --run <run> --phase "Coding" --text "Implementing API"
+python ~/.config/opencode/scripts/orchestrator.py steps           --repo . --run <run> --step "Plan|done" --step "Implement|in_progress"
+python ~/.config/opencode/scripts/orchestrator.py heartbeat       --repo . --run <run> --task T1 --note "tests passing"
+python ~/.config/opencode/scripts/orchestrator.py feedback        --repo . --run <run> --status approved --comment "LGTM"
+python ~/.config/opencode/scripts/orchestrator.py runs list       --repo .
+python ~/.config/opencode/scripts/orchestrator.py doctor          --repo . --check-models
 python ~/.config/opencode/scripts/orchestrator.py knowledge add --title "Fix X" --problem "..." --solution "..." --tags "a,b" --evidence "..."
 python ~/.config/opencode/scripts/orchestrator.py knowledge search <keywords>   # shared across folders/tabs
 python ~/.config/opencode/scripts/orchestrator.py knowledge remove <id>         # delete an obsolete entry
@@ -206,7 +217,7 @@ prompt (and OS ACLs) remain the real fence for `shell`.
 ```text
 agents/            orchestrator + the subagents it routes to
 commands/          /boost /swarm /teamwork /edit-agent slash commands
-scripts/           orchestrator.py (init/record/worktree/serve)
+scripts/           orchestrator.py (init/record/heartbeat/focus/steps/feedback/worktree/status/watch/runs/doctor/model/knowledge/serve)
 docs/ARCHITECTURE.md
 tests/             end-to-end tests for the helper and installer
 install.py/.sh/.ps1
@@ -220,6 +231,9 @@ patterns map onto OpenCode and what is adapted vs. native.
 ```bash
 python tests/test_orchestrator_tool.py
 python tests/test_installer.py
+python tests/test_check_models.py
+python tests/test_agents.py
+ruff check install.py scripts tests
 ```
 
 ## Tiếng Việt
@@ -244,8 +258,7 @@ planner/executor/tester, sửa dòng `model:` đầu file agent tương ứng tr
 Nếu một model được pin bị xóa khỏi catalog, spawn đúng subagent đó sẽ lỗi
 `Model unavailable` (agent chính không bị ảnh hưởng); CI kiểm tra hằng tuần
 rằng các model pin còn tồn tại (`python scripts/check_pinned_models.py`).
-Kèm sẵn 3 slash command `/boost`, `/swarm`, `/teamwork` để chọn pattern
-ngay từ ô nhập lệnh.
+Kèm sẵn 4 slash command `/boost`, `/swarm`, `/teamwork` và `/edit-agent` để chọn pattern hoặc chỉnh cấu hình agent ngay từ ô nhập lệnh; chạy `orchestrator.py serve --repo . --open` để mở dashboard trực quan kiểu Antigravity trên localhost.
 
 ## License
 

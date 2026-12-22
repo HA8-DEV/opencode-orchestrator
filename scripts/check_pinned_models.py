@@ -29,7 +29,7 @@ def pinned_models(agents_dir):
     """Return [(agent_file, provider, model)] for every frontmatter pin."""
     pins = []
     for path in sorted(agents_dir.glob("*.md")):
-        text = path.read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8-sig")
         head = ""
         if text.startswith("---"):
             parts = text.split("---", 2)

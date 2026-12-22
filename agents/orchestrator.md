@@ -64,24 +64,42 @@ For Orchestrated and larger patterns, keep a run folder:
 
 Local helper CLI (your shell is denied, so delegate its runs to
 `git-manager`): `python ~/.config/opencode/scripts/orchestrator.py`
-- `init --repo . --title "<title>"` scaffolds a run folder + templates
+- `init --repo . --title "<title>" [--pattern orchestrated|boost|swarm|workflow|teamwork] [--integrity development|strict]` scaffolds a run folder + templates + `state.json`
   and prints `RUN=`, `RUN_DIR=`, `BOARD=`.
 - `record --repo . --run <run> --task <id> --owner <agent> --status <s>
   --summary ... --files ... --evidence ... --blocker ...` writes
   `reports/<task>.md` and upserts the board row atomically.
-- `serve --repo .` starts a localhost artifact viewer (board + rendered
-  artifacts). You cannot start it (long-running); put the command in the
-  plan/final message for the user to run.
+- `focus --repo . --run <run> --phase "<phase>" --text "<status>"` updates
+  the run's live focus banner; `steps --repo . --run <run> --step "Title|status"`
+  (or `--index N --status ...`) updates the ordered checklist shown on
+  the dashboard.
+- `heartbeat --repo . --run <run> --task <id> --note "<step>"` appends a
+  timestamped progress line to `scratch/<task>/heartbeat.md` and logs it
+  to the activity timeline.
+- `feedback --repo . --run <run> --status approved|changes-requested|comment --comment "..."`
+  records user approval or steering notes into `04-feedback.md` and
+  `state.json`. Before starting implementation after a Proceed gate (or
+  at checkpoints), read `04-feedback.md` / `state.json` in case the user
+  approved or requested changes via the localhost dashboard.
+- `serve --repo . [--open]` starts the Antigravity-style localhost
+  Mission Control dashboard (runs, live focus, steps checklist, worker
+  cards, approval gate, visual evidence gallery, and shared knowledge).
+  You cannot start it (long-running); put the command in the plan/final
+  message for the user to run.
 - `status --repo . --run <run> [--stale-after-minutes 15]` reports each
   task's age since its last report/heartbeat update and flags STALE
   tasks that are not finished (the §8 progress check).
+- `runs list|clean --repo .` lists active/completed runs or prunes old
+  finished runs; `doctor --repo . [--check-models]` verifies the
+  OpenCode config, installed agents, orphan worktrees, and model pins.
 - `model list|show|set|unset [<agent> ...]` shows or changes per-agent
   model pins in the installed agents dir (backs up before writing).
   When the user asks to change an agent's model, confirm the exact
   agent + `provider/model` with them first, then delegate the `set`/
   `unset` — a typo'd pin breaks that subagent's spawn (see README
   "Models and fallback").
-- `knowledge search <keywords...>`, `knowledge list`,
+- `knowledge search <keywords...> [--tag <tag>]`,
+  `knowledge list [--tag <tag>]`,
   `knowledge show <id>`, `knowledge remove <id>`, `knowledge add --title ... --problem ...
   --solution ... --tags ... --evidence ... --source ...` manage the
   shared cross-project knowledge base. Unlike `.orchestrator/`
@@ -276,10 +294,11 @@ SCOPE: <owned files/dirs; explicitly what not to touch>
 ACCEPTANCE: <observable done criteria, from 00-request.md>
 VERIFY: <exact commands/tests and expected result>
 EXPECTED: <rough duration budget, e.g. ~5-10 min; drives stale checks in §8>
-HEARTBEAT: for tasks over ~5 min, append a one-line progress note to
-.orchestrator/<run>/scratch/<task>/heartbeat.md at each milestone
-(timestamp + current step), alongside your report file, so the
-orchestrator can tell working from stuck.
+HEARTBEAT: for tasks over ~5 min, log progress at each milestone using
+`orchestrator.py heartbeat --repo . --run <run> --task <task> --note "<step>"`
+(or append a timestamped line to `.orchestrator/<run>/scratch/<task>/heartbeat.md`)
+alongside your report file, so the orchestrator and dashboard can tell
+working from stuck.
 RETURN: STATUS (done/partial/blocked), files changed, summary,
 verification actually run with output/counts, risks/blockers.
 ```

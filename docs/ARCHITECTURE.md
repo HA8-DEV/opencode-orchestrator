@@ -14,14 +14,21 @@ OpenCode already has. Nothing here requires a plugin runtime.
 | `/swarm` (coordinator + shared board + verifier) | Swarm-like mode | Parallel workers on disjoint scopes, board = `.orchestrator/<run>/02-progress.md` (single writer), sequential integration, final verifier pass. |
 | Dynamic Workflows (same steps over many items) | Workflow mode | Identical brief template per item, structured one-line result per item, fan-in table on the board. |
 | `/teamwork` (scoping interview → milestones → adversarial gates) | Teamwork mode | Phase-1 scoping with a Proceed gate, milestone gates, fresh-context handoffs via artifacts, integrity levels (`development`/`strict`). |
-| Artifacts (plan / progress / walkthrough) | `.orchestrator/<run>/*.md` + localhost viewer | Markdown artifacts the user can steer; `serve` renders them at 127.0.0.1; `status` flags stale tasks by report/heartbeat age. |
+| Artifacts (plan / progress / walkthrough / focus / steps) | `.orchestrator/<run>/*.md` + `state.json` + Mission Control `serve` | Markdown artifacts + live focus (`focus`), ordered checklist (`steps`), approval gate (`feedback`/`04-feedback.md`), activity timeline (`events.jsonl`), and localhost Antigravity-style dashboard at `127.0.0.1`. |
+| Progress polling & heartbeats | `status`, `watch`, `heartbeat` | Per-task report/heartbeat staleness detection, periodic polling with one-shot `STALE` alerts, and `runs list|clean` + `doctor` diagnostics. |
+| Model pairing & config | `agents/*.md`, `model`, `/edit-agent` | Per-agent `model:` frontmatter pins managed safely via `orchestrator.py model` (with backup pruning) and `/edit-agent`. |
+| Cross-project memory | `orchestrator.py knowledge` | Global sqlite-indexed Markdown knowledge base (`add/list/search/show/remove`, `--tag` filter) shared across repos/tabs. |
 | Worktrees per worker | `orchestrator.py worktree` | Per-task branch + `.orchestrator-worktrees/<run>/<task>`; dirty worktrees refuse removal; merge is a single-owner sequential step. |
 
 ## Adaptations and limits
 
-- **No artifact cards UI.** Antigravity renders interactive artifact
-  cards; OpenCode previews Markdown files, and `serve` adds a small
-  localhost board/artifact viewer as the substitute.
+- **Localhost Mission Control Dashboard.** Antigravity renders
+  interactive artifact cards inside the IDE; OpenCode previews Markdown
+  files natively, and `serve --open` provides a self-contained localhost
+  dashboard (`127.0.0.1:8765`) with live 3s polling, focus banner,
+  steps checklist, worker cards, approval/feedback buttons
+  (`04-feedback.md`), activity timeline, visual evidence gallery,
+  knowledge search, and `doctor` health checks.
 - **No peer-to-peer worker messaging.** Workers report to the
   orchestrator; the board file is the shared state, written by one
   writer to avoid concurrent-edit conflicts. Each worker owns its

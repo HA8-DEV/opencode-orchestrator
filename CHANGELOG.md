@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Antigravity-style Mission Control Dashboard in `orchestrator.py serve`
+  (`--open`, `--config-dir`, `--knowledge-dir`): interactive SPA with
+  3s live polling, run progress KPIs, live focus banner, ordered steps
+  checklist, worker/task cards with pinned model & heartbeat preview,
+  approval/feedback gate (`POST /api/run/<run>/feedback` → `04-feedback.md`),
+  activity timeline (`events.jsonl`), visual evidence gallery for images
+  under `scratch/`, shared knowledge browser, and Agents & Doctor tab.
+- New CLI subcommands: `focus`, `steps`, `heartbeat`, `feedback`,
+  `runs list|clean`, `doctor [--check-models]`, `init --pattern --integrity`,
+  and `--tag` filtering for `knowledge list|search`.
+- `tests/test_agents.py` (and CI step) verifying all `agents/*.md` and
+  `commands/*.md` have valid frontmatter, no UTF-8 BOM, and all routing
+  targets in `orchestrator.md` exist.
+
+### Fixed
+
+- Stripped UTF-8 BOM from `agents/mcp-manager.md` and read frontmatter
+  with `utf-8-sig` in `orchestrator.py` and `check_pinned_models.py`.
+- `worktree list` now uses `Path.is_relative_to()` instead of string
+  prefix matching; `knowledge add` appends a numeric suffix on
+  same-second slug collisions; `record` / `upsert_board` / `state.json`
+  use atomic temp-file writes; `install.py` `prune_backups` breaks ties
+  deterministically using `(mtime_ns, stamp, counter)`.
+
 ## [1.3.0] - 2026-12-22
 
 ### Added

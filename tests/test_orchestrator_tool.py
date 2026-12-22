@@ -1,5 +1,6 @@
 import http.client
 import importlib.util
+import json
 import os
 import pathlib
 import shutil
@@ -402,6 +403,182 @@ def main():
     for idx in range(7):
         model("set", "beta", f"opencode/model-{idx}")
     assert len(list(agents_dir.glob("beta.md.bak-*"))) == 5
+
+    # BOM-prefixed agent file can still be updated by model set and rewritten clean
+    (agents_dir / "bom-agent.md").write_bytes(
+        b"\xef\xbb\xbf---\ndescription: bom\nmode: subagent\n---\nbody\n"
+    )
+    proc = model("set", "bom-agent", "opencode/big-pickle")
+    assert "MODEL=opencode/big-pickle" in proc.stdout, proc.stdout
+    assert not (agents_dir / "bom-agent.md").read_bytes().startswith(b"\xef\xbb\xbf")
+
+    # knowledge same-second collision appends suffix + --tag filtering
+    k_col1 = knowledge(
+        "add", "--title", "Tagged Auth Fix", "--problem", "p1", "--solution", "s1", "--tags", "auth,fast"
+    )
+    k_col2 = knowledge(
+        "add", "--title", "Tagged Auth Fix", "--problem", "p2", "--solution", "s2", "--tags", "ui"
+    )
+    id1 = k_col1.stdout.split("ID=")[1].splitlines()[0].strip()
+    id2 = k_col2.stdout.split("ID=")[1].splitlines()[0].strip()
+    assert id1 != id2 and (kdir / f"{id1}.md").is_file() and (kdir / f"{id2}.md").is_file()
+    proc = knowledge("list", "--tag", "auth")
+    list_ids = [line.split(" | ", 1)[0] for line in proc.stdout.strip().splitlines()]
+    assert id1 in list_ids and id2 not in list_ids, proc.stdout
+    proc = knowledge("search", "Tagged", "--tag", "ui")
+    search_ids = [line.split(" | ", 1)[0] for line in proc.stdout.strip().splitlines()]
+    assert id2 in search_ids and id1 not in search_ids, proc.stdout
+
+    # Antigravity orchestration commands: init --pattern --integrity, focus, steps, heartbeat, feedback
+    proc = run([
+        sys.executable, str(SCRIPT), "init",
+        "--repo", str(REPO), "--title", "Dash Run",
+        "--slug", "dash-1", "--pattern", "swarm", "--integrity", "strict",
+    ])
+    assert "RUN=dash-1" in proc.stdout, proc.stdout
+    dash_dir = REPO / ".orchestrator" / "dash-1"
+    assert (dash_dir / "state.json").is_file() and (dash_dir / "events.jsonl").is_file()
+    run([
+        sys.executable, str(SCRIPT), "record",
+        "--repo", str(REPO), "--run", "dash-1", "--task", "T1",
+        "--owner", "fullstack-developer", "--status", "in-progress", "--summary", "coding",
+    ])
+    run([
+        sys.executable, str(SCRIPT), "focus",
+        "--repo", str(REPO), "--run", "dash-1", "--phase", "Build", "--text", "Writing endpoints",
+    ])
+    run([
+        sys.executable, str(SCRIPT), "steps",
+        "--repo", str(REPO), "--run", "dash-1",
+        "--step", "Plan|done", "--step", "Code|in_progress", "--step", "Verify|pending",
+    ])
+    proc = run([
+        sys.executable, str(SCRIPT), "steps",
+        "--repo", str(REPO), "--run", "dash-1", "--index", "2", "--status", "done",
+    ])
+    assert "2. [done] Code" in proc.stdout, proc.stdout
+    run([
+        sys.executable, str(SCRIPT), "heartbeat",
+        "--repo", str(REPO), "--run", "dash-1", "--task", "T1", "--note", "unit tests green",
+    ])
+    assert "unit tests green" in (dash_dir / "scratch" / "T1" / "heartbeat.md").read_text(encoding="utf-8")
+    run([
+        sys.executable, str(SCRIPT), "feedback",
+        "--repo", str(REPO), "--run", "dash-1", "--status", "changes-requested", "--comment", "add edge test",
+    ])
+    assert (dash_dir / "04-feedback.md").is_file()
+
+    # worktree list does not match sibling run sharing a prefix (dash-1 vs dash-10)
+    run([
+        sys.executable, str(SCRIPT), "init",
+        "--repo", str(REPO), "--title", "Sibling Run", "--slug", "dash-10",
+    ])
+    run([sys.executable, str(SCRIPT), "worktree", "create", "--repo", str(REPO), "--run", "dash-10", "--task", "T9"])
+    proc = run([sys.executable, str(SCRIPT), "worktree", "list", "--repo", str(REPO), "--run", "dash-1"])
+    assert "dash-10" not in proc.stdout, proc.stdout
+    run([sys.executable, str(SCRIPT), "worktree", "remove", "--repo", str(REPO), "--run", "dash-10", "--task", "T9", "--delete-branch"])
+
+    # runs list & runs clean
+    proc = run([sys.executable, str(SCRIPT), "runs", "list", "--repo", str(REPO)])
+    assert "RUN=dash-1" in proc.stdout and "PATTERN=swarm" in proc.stdout, proc.stdout
+    proc = run([sys.executable, str(SCRIPT), "runs", "clean", "--repo", str(REPO), "--dry-run"])
+    assert "SKIP=dash-1" in proc.stdout, proc.stdout
+    assert "WOULD_REMOVE_RUN=dash-10" in proc.stdout, proc.stdout
+    run([sys.executable, str(SCRIPT), "runs", "clean", "--repo", str(REPO)])
+    assert not (REPO / ".orchestrator" / "dash-10").exists()
+    assert (REPO / ".orchestrator" / "dash-1").exists()
+
+    # doctor against isolated config dir (WARN on REPO with leftover done worktrees, OK on clean repo)
+    doc_cfg = BASE / "doc-config"
+    (doc_cfg / "agents").mkdir(parents=True)
+    (doc_cfg / "agents" / "planner.md").write_text(
+        "---\ndescription: p\nmode: subagent\nmodel: opencode/big-pickle\n---\n",
+        encoding="utf-8",
+    )
+    (doc_cfg / "opencode.jsonc").write_text(
+        '{\n  "default_agent": "orchestrator",\n  "permissions": [{"action": "shell", "resource": "*System32*", "effect": "ask"}]\n}\n',
+        encoding="utf-8",
+    )
+    (doc_cfg / ".opencode-orchestrator-manifest.json").write_text(
+        json.dumps({"version": 1, "orchestrator_version": "1.3.0", "files": []}),
+        encoding="utf-8",
+    )
+    cat_file = BASE / "doc-cat.json"
+    cat_file.write_text(json.dumps({"opencode": {"models": {"big-pickle": {}}}}), encoding="utf-8")
+    proc = run([
+        sys.executable, str(SCRIPT), "doctor",
+        "--repo", str(REPO), "--config-dir", str(doc_cfg),
+        "--check-models", "--catalog-file", str(cat_file),
+    ])
+    assert "DOCTOR_STATUS=WARN" in proc.stdout and "orphan_worktrees" in proc.stdout, proc.stdout
+    clean_repo = BASE / "clean-repo"
+    clean_repo.mkdir()
+    proc = run([
+        sys.executable, str(SCRIPT), "doctor",
+        "--repo", str(clean_repo), "--config-dir", str(doc_cfg),
+        "--check-models", "--catalog-file", str(cat_file),
+    ])
+    assert "DOCTOR_STATUS=OK" in proc.stdout, proc.stdout
+
+    # serve Antigravity Mission Control Dashboard + JSON APIs + media gallery
+    svg_path = dash_dir / "scratch" / "T1" / "shot.svg"
+    svg_path.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>', encoding="utf-8")
+    port2 = free_port()
+    srv2 = subprocess.Popen(
+        [
+            sys.executable, str(SCRIPT), "serve",
+            "--repo", str(REPO), "--port", str(port2),
+            "--config-dir", str(doc_cfg), "--knowledge-dir", str(kdir),
+        ],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+    )
+    try:
+        dash_body = None
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port2}/", timeout=2) as resp:
+                    dash_body = resp.read().decode("utf-8")
+                break
+            except Exception:
+                time.sleep(0.3)
+        assert dash_body and "Antigravity Orchestrator" in dash_body and "dash-1" in dash_body, dash_body
+
+        def req_api(method, path, payload=None):
+            conn = http.client.HTTPConnection("127.0.0.1", port2, timeout=5)
+            headers = {"Host": f"127.0.0.1:{port2}"}
+            body_bytes = None
+            if payload is not None:
+                body_bytes = json.dumps(payload).encode("utf-8")
+                headers["Content-Type"] = "application/json"
+            conn.request(method, path, body=body_bytes, headers=headers)
+            resp = conn.getresponse()
+            raw = resp.read()
+            conn.close()
+            return resp.status, resp.getheader("Content-Type"), raw
+
+        st, _, raw = req_api("GET", "/api/overview")
+        assert st == 200 and json.loads(raw)["version"] == "1.3.0"
+        st, _, raw = req_api("GET", "/api/run/dash-1/status")
+        ov = json.loads(raw)
+        assert st == 200 and ov["focus"]["phase"] == "Build"
+        assert ov["tasks"][0]["last_heartbeat"] and ov["media"][0]["name"] == "shot.svg"
+        st, _, raw = req_api("GET", "/api/run/dash-1/file?path=02-progress.md")
+        assert st == 200 and "T1" in json.loads(raw)["raw"]
+        st, ctype, raw = req_api("GET", "/run/dash-1/scratch/T1/shot.svg")
+        assert st == 200 and "image/svg+xml" in ctype and b"<svg" in raw
+        st, _, _ = req_api("GET", "/run/dash-1/scratch/../../README.md")
+        assert st == 404
+        st, _, raw = req_api("POST", "/api/run/dash-1/feedback", {"status": "approved", "comment": "ship it"})
+        assert st == 200 and json.loads(raw)["approval"]["status"] == "approved"
+        st, _, raw = req_api("GET", "/api/knowledge?q=Tagged&tag=auth")
+        assert st == 200 and any(e["id"] == id1 for e in json.loads(raw)["entries"])
+    finally:
+        srv2.terminate()
+        try:
+            srv2.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            srv2.kill()
 
     print("ALL_TESTS_OK=True")
 
