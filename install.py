@@ -276,8 +276,8 @@ def _jsonc_skip_trivia(text, i):
     return i
 
 
-def _matching_bracket(text, open_idx):
-    """Index of the ']' matching the '[' at open_idx, or -1."""
+def _matching_bracket(text, open_idx, open_ch="[", close_ch="]"):
+    """Index of the close_ch matching the open_ch at open_idx, or -1."""
     depth = 0
     i = open_idx
     while i < len(text):
@@ -288,9 +288,9 @@ def _matching_bracket(text, open_idx):
         if text.startswith("//", i) or text.startswith("/*", i):
             i = _jsonc_skip_trivia(text, i)
             continue
-        if ch == "[":
+        if ch == open_ch:
             depth += 1
-        elif ch == "]":
+        elif ch == close_ch:
             depth -= 1
             if depth == 0:
                 return i
@@ -529,7 +529,114 @@ def install(config_dir, dry_run, apply_safety=True):
     print("Done. Restart OpenCode and start a new session (Orchestrator is the default agent).")
 
 
-def uninstall(config_dir, dry_run):
+def _extract_array_elements(inner):
+    """Split a JSONC array body into [(leading_trivia, elem_text)] pairs."""
+    items = []
+    i = 0
+    n = len(inner)
+    trivia_start = 0
+    while i < n:
+        i = _jsonc_skip_trivia(inner, i)
+        if i >= n:
+            break
+        if inner[i] == ",":
+            i += 1
+            continue
+        trivia = inner[trivia_start:i]
+        if inner[i] == "{":
+            end = _matching_bracket(inner, i, "{", "}")
+            elem = inner[i : end + 1]
+            i = end + 1
+        elif inner[i] == "[":
+            end = _matching_bracket(inner, i, "[", "]")
+            elem = inner[i : end + 1]
+            i = end + 1
+        elif inner[i] == '"':
+            end = _jsonc_skip_string(inner, i)
+            elem = inner[i:end]
+            i = end
+        else:
+            start = i
+            while i < n and inner[i] not in ",]} \t\r\n":
+                i += 1
+            elem = inner[start:i]
+        items.append((trivia, elem))
+        i = _jsonc_skip_trivia(inner, i)
+        if i < n and inner[i] == ",":
+            i += 1
+        trivia_start = i
+    trailing = inner[trivia_start:]
+    return items, trailing
+
+
+def _strip_safety_marker_lines(text):
+    lines = [line for line in text.splitlines(keepends=True) if SAFETY_MARKER not in line]
+    return "".join(lines)
+
+
+def remove_safety_baseline(config_path, dry_run):
+    if not config_path.exists():
+        return
+    text = config_path.read_text(encoding="utf-8")
+    found = find_permissions_array(text)
+    if found is None:
+        return
+    open_idx, close_idx = found
+    inner = text[open_idx + 1 : close_idx]
+    items, trailing = _extract_array_elements(inner)
+    kept = []
+    removed_any = False
+    for trivia, elem in items:
+        clean_trivia = _strip_safety_marker_lines(trivia)
+        if SAFETY_MARKER in trivia:
+            removed_any = True
+        is_safety = False
+        if elem.startswith("{"):
+            try:
+                parsed = _parse_jsonc(elem)
+                if isinstance(parsed, dict) and parsed in SAFETY_RULES:
+                    is_safety = True
+            except ValueError:
+                pass
+        if is_safety:
+            removed_any = True
+            continue
+        kept.append((clean_trivia, elem))
+    clean_trailing = _strip_safety_marker_lines(trailing)
+    if not removed_any:
+        return
+    if not kept:
+        new_inner = "\n  " if "\n" in inner else ""
+    else:
+        parts = []
+        for idx, (trivia, elem) in enumerate(kept):
+            t = trivia.lstrip(",")
+            if idx == 0:
+                if not t.strip():
+                    t = "\n    " if "\n" in inner else ""
+                parts.append(t + elem)
+            else:
+                if not t.strip():
+                    t = "\n    " if "\n" in inner else " "
+                parts.append("," + t + elem)
+        new_inner = "".join(parts) + (clean_trailing if clean_trailing.strip() else ("\n  " if "\n" in inner else ""))
+    new_text = text[: open_idx + 1] + new_inner + text[close_idx:]
+    try:
+        _parse_jsonc(new_text)
+    except ValueError as exc:
+        raise SystemExit(
+            f"ERROR: refusing to modify {config_path}: result would not parse ({exc})"
+        )
+    if dry_run:
+        print(f"  [dry-run] would remove safety baseline from {config_path}")
+        return
+    backup_file(config_path, dry_run=False)
+    make_writable(config_path)
+    config_path.write_text(new_text, encoding="utf-8")
+    print(f"  removed safety baseline: {config_path}")
+
+
+def uninstall(config_dir, dry_run, purge=False):
     print(f"Uninstalling from: {config_dir}")
     shipped = {rel: ROOT / rel for rel in shipped_files()}
     installed = read_manifest(config_dir) or sorted(shipped)
@@ -549,12 +656,26 @@ def uninstall(config_dir, dry_run):
         match = DEFAULT_PATTERN.search(text)
         if match and match.group(2) == "orchestrator":
             set_default_agent(config_path, "build", dry_run)
+        if purge:
+            remove_safety_baseline(config_path, dry_run)
+    if purge:
+        prune_backups(config_dir, dry_run, keep=0)
+        kdir = config_dir / "orchestrator-knowledge"
+        if kdir.is_dir():
+            if dry_run:
+                print(f"  [dry-run] would remove knowledge dir: {kdir}")
+            else:
+                shutil.rmtree(kdir)
+                print(f"  removed knowledge dir: {kdir}")
     print(
-        "Done. Restart OpenCode. Locally modified files were preserved as "
-        ".bak-* backups; your project .orchestrator/ data was not touched. "
-        "The safety-baseline permissions block (if applied) is deliberately "
-        "left in place; delete the orchestrator-safety-baseline block from "
-        "your config to remove it."
+        "Done. Restart OpenCode."
+        + (
+            " Purged safety baseline, backups, and shared knowledge dir."
+            if purge
+            else " Locally modified files were preserved as .bak-* backups; "
+            "your project .orchestrator/ data was not touched. "
+            "Use --purge to also remove the safety baseline, backups, and shared knowledge."
+        )
     )
 
 
@@ -564,6 +685,11 @@ def main(argv=None):
                         help="OpenCode config dir (default: ~/.config/opencode)")
     parser.add_argument("--dry-run", action="store_true", help="print actions without writing")
     parser.add_argument("--uninstall", action="store_true", help="remove installed files")
+    parser.add_argument(
+        "--purge",
+        action="store_true",
+        help="with --uninstall, also remove safety baseline, .bak-* backups, and knowledge dir",
+    )
     parser.add_argument("--no-safety-baseline", action="store_true",
                         help="do not add the ask-before-dangerous permission baseline")
     parser.add_argument("--version", action="version", version=f"%(prog)s {VERSION}")
@@ -571,7 +697,7 @@ def main(argv=None):
 
     config_dir = (args.config_dir or default_config_dir()).expanduser().resolve()
     if args.uninstall:
-        uninstall(config_dir, args.dry_run)
+        uninstall(config_dir, args.dry_run, purge=args.purge)
     else:
         install(config_dir, args.dry_run, apply_safety=not args.no_safety_baseline)
     return 0

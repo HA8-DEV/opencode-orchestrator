@@ -20,6 +20,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - OpenCode slash commands in `commands/`: `/dashboard`, `/doctor`,
   `/runs`, `/status`, and `/knowledge` so every feature can be invoked
   directly from OpenCode chat.
+- Standalone uninstall scripts (`uninstall.py`, `uninstall.sh`,
+  `uninstall.ps1`) with `--purge` support (removes the safety baseline
+  block, `.bak-*` backups, and `orchestrator-knowledge/` in addition to
+  shipped files and `default_agent` reset).
+- Speed & quality overhaul:
+  - All agents inherit the user's session model by default (removed
+    forced free-tier `model:` pins); added `orchestrator.py model preset
+    inherit|free-tier` to opt in/out in one command.
+  - `orchestrator.md` now allows direct execution of `orchestrator.py`
+    and read-only git inspection (`git status`/`diff`/`log`), removing
+    unnecessary `git-manager` subagent spawns, and adds **Fast-Track
+    Direct** (zero artifact/review ceremony for clear 1–3 file tasks).
+  - Sharpened `fullstack-developer.md`, `planner.md`, `code-reviewer.md`,
+    and `tester.md`, and updated slash commands to run `orchestrator.py`
+    directly.
 - New CLI subcommands: `focus`, `steps`, `heartbeat`, `feedback`,
   `runs list|clean`, `doctor [--check-models]`, `init --pattern --integrity`,
   and `--tag` filtering for `knowledge list|search`.

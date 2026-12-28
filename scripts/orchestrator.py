@@ -2172,6 +2172,41 @@ def cmd_model_unset(args):
     return 0
 
 
+MODEL_PRESETS = {
+    "inherit": {},
+    "free-tier": {
+        "planner": "opencode/big-pickle",
+        "code-reviewer": "opencode/big-pickle",
+        "fullstack-developer": "opencode/deepseek-v4.1-flash-free",
+        "tester": "opencode/mimo-v2.6-flash-free",
+    },
+}
+
+
+def cmd_model_preset(args):
+    agents_dir = model_agents_dir(args.agents_dir)
+    if not agents_dir.is_dir():
+        raise SystemExit(f"ERROR: agents dir not found: {agents_dir}")
+    pins = MODEL_PRESETS[args.preset]
+    for path in sorted(agents_dir.glob("*.md")):
+        agent = path.stem
+        desired = pins.get(agent)
+        current = frontmatter_model_of(path)
+        if desired is None:
+            if current is not None:
+                cmd_model_unset(
+                    argparse.Namespace(agents_dir=args.agents_dir, agent=agent)
+                )
+        elif current != desired:
+            cmd_model_set(
+                argparse.Namespace(
+                    agents_dir=args.agents_dir, agent=agent, model=desired
+                )
+            )
+    print(f"PRESET={args.preset}")
+    return 0
+
+
 def watch_tick(run_dir, stale_after_minutes, now_ts):
     """One progress snapshot: (per-task lines, all_terminal, stale_tasks)."""
     board = run_dir / "02-progress.md"
@@ -2904,6 +2939,9 @@ def main(argv=None):
     p_munset = m_sub.add_parser("unset", help="remove a pin (inherit session model)")
     p_munset.add_argument("agent")
     p_munset.set_defaults(func=cmd_model_unset)
+    p_mpreset = m_sub.add_parser("preset", help="apply a preset across agents (inherit or free-tier)")
+    p_mpreset.add_argument("preset", choices=sorted(MODEL_PRESETS))
+    p_mpreset.set_defaults(func=cmd_model_preset)
 
     args = parser.parse_args(argv)
     return args.func(args)

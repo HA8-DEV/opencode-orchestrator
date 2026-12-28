@@ -36,4 +36,4 @@ jobs:
       - name: Install ruff
         run: pip install "ruff==0.17.7"
       - name: Ruff check
-        run: ruff check install.py scripts tests
+        run: ruff check install.py uninstall.py scripts tests

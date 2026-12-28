@@ -9,7 +9,7 @@ OpenCode already has. Nothing here requires a plugin runtime.
 
 | Antigravity | This project | Mechanism |
 |---|---|---|
-| Orchestrator (planner + fast executor, one chat) | `orchestrator` primary + executor subagents | Primary plans/splits/spot-checks, never edits (`edit`/`shell` denied except `.orchestrator/**`); `fullstack-developer` executes. Model pairing lives in subagent frontmatter. |
+| Orchestrator (planner + fast executor, one chat) | `orchestrator` primary + executor subagents | Primary plans/splits/spot-checks, never edits code (`edit` denied except `.orchestrator/**`), runs read-only git inspection and `orchestrator.py` directly (zero `git-manager` hops); uses **Fast-Track Direct** for 1–3 file tasks. |
 | `/boost` (implement → challenge → fix → re-verify) | Boost pipeline in the Orchestrator prompt | One concrete check first (repro/benchmark/edge list), challenger subagent different from the coder, max 2 rounds, orchestrator spot-check. |
 | `/swarm` (coordinator + shared board + verifier) | Swarm-like mode | Parallel workers on disjoint scopes, board = `.orchestrator/<run>/02-progress.md` (single writer), sequential integration, final verifier pass. |
 | Dynamic Workflows (same steps over many items) | Workflow mode | Identical brief template per item, structured one-line result per item, fan-in table on the board. |
@@ -37,9 +37,9 @@ OpenCode already has. Nothing here requires a plugin runtime.
   workspace; isolation is created explicitly through the helper CLI
   before spawning parallel coders, and only when committing to the task
   branch is authorized. Otherwise execution falls back to sequential.
-- **No in-session model switching.** Planner/executor pairing is
-  configured per subagent frontmatter (`model:`); the primary inherits
-  the session model chosen by the user.
+- **Opt-in model pairing.** All agents inherit the session model by
+  default for full quality and speed; `orchestrator.py model preset free-tier`
+  (or `inherit`) toggles per-subagent frontmatter pins in one command.
 - **Trust model is prompt + permissions.** The hard boundary is the
   V2 permission list (edit/shell deny, artifact allowlist). Everything
   else is disciplined prompting: briefs must be self-contained because

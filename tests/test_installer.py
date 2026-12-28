@@ -253,6 +253,39 @@ def main():
             f"planner.md.bak-2026120100000{idx}" for idx in (2, 3, 4, 5, 6)
         ], remaining
 
+    # standalone uninstall.py: safe default + --purge removes baseline, backups, knowledge
+    uninstall_script = ROOT / "uninstall.py"
+    with tempfile.TemporaryDirectory(prefix="orchestrator-uninstall-test-") as tmp:
+        config = pathlib.Path(tmp) / "opencode"
+        config.mkdir(parents=True)
+        cfg = config / "opencode.jsonc"
+        cfg.write_text(
+            '{\n  "permissions": [\n'
+            '    { "action": "read", "resource": "src/**", "effect": "allow" }\n'
+            "  ]\n}\n",
+            encoding="utf-8",
+        )
+        run_install(config)
+        (config / "agents" / "my-custom.md").write_text("custom\n", encoding="utf-8")
+        (config / "orchestrator-knowledge").mkdir()
+        (config / "orchestrator-knowledge" / "note.md").write_text("# Note\n", encoding="utf-8")
+        (config / "agents" / "planner.md.bak-20261201000001").write_text("bak\n", encoding="utf-8")
+
+        proc = subprocess.run(
+            [sys.executable, str(uninstall_script), "--config-dir", str(config), "--purge"],
+            text=True,
+            capture_output=True,
+        )
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        assert not (config / "agents" / "orchestrator.md").exists()
+        assert (config / "agents" / "my-custom.md").is_file()
+        assert not (config / "orchestrator-knowledge").exists()
+        assert not list((config / "agents").glob("*.bak-*"))
+        purged_text = cfg.read_text(encoding="utf-8")
+        assert '"default_agent": "build"' in purged_text
+        assert "orchestrator-safety-baseline" not in purged_text
+        assert '"src/**"' in purged_text
+
     print("ALL_TESTS_OK=True")
 
 

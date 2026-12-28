@@ -21,9 +21,10 @@ work safely, and verify results before reporting done.
 
 ### Features
 
-- **Pattern selection** — Direct, Orchestrated, Boost (deep bug),
-  Swarm-like (breadth), Workflow (repeatable fan-out/fan-in), Teamwork
-  (long, multi-milestone) chosen from the shape of the request.
+- **Pattern selection (speed-first)** — Direct, **Fast-Track Direct**
+  (1–3 file tasks with zero artifact/review overhead — matches native
+  `build` speed), Orchestrated, Boost (deep bug), Swarm-like (breadth),
+  Workflow (repeatable fan-out/fan-in), Teamwork (long, multi-milestone).
 - **Reviewable artifacts** — per-run `00-request.md`,
   `01-implementation-plan.md`, `02-progress.md` (shared board),
   `03-walkthrough.md`, plus a worker-owned `reports/<task>.md`.
@@ -44,11 +45,12 @@ work safely, and verify results before reporting done.
 - **Adversarial verification** — coder self-check → independent review →
   independent test run → findings sent back to the coder (max 2 rounds),
   with an integrity level (`development`/`strict`).
-- **Planner/executor model pairing** — `planner`/`code-reviewer` use
-  `opencode/big-pickle`, `fullstack-developer` uses
-  `opencode/deepseek-v4.1-flash-free`, `tester` uses
-  `opencode/mimo-v2.6-flash-free` (edit those frontmatter lines to your
-  own models, or delete them to inherit the session model).
+- **Session-model inheritance by default** — every agent (primary and
+  subagents) inherits the session model you chose in OpenCode for full
+  quality, with zero forced downgrade. Optional one-command
+  `orchestrator.py model preset free-tier` enables the free planner/executor
+  split (`opencode/big-pickle`, `opencode/deepseek-v4.1-flash-free`,
+  `opencode/mimo-v2.6-flash-free`).
 
 ### Install
 
@@ -117,22 +119,36 @@ python ~/.config/opencode/scripts/orchestrator.py watch --repo . --run <run>    
 python ~/.config/opencode/scripts/orchestrator.py model list                    # per-agent model pins
 python ~/.config/opencode/scripts/orchestrator.py model set planner opencode/big-pickle
 python ~/.config/opencode/scripts/orchestrator.py model unset tester            # back to inheriting the session model
+python ~/.config/opencode/scripts/orchestrator.py model preset free-tier          # optional free planner/executor pins
+python ~/.config/opencode/scripts/orchestrator.py model preset inherit            # reset all agents to session model
 ```
 
 ### Uninstall
 
 ```bash
-python install.py --uninstall
+./uninstall.sh          # Windows: .\uninstall.ps1
+# or: python uninstall.py --dry-run
+# or: python uninstall.py --purge   (also removes safety baseline, .bak-* backups & shared knowledge)
 ```
 
-Removes the shipped agent files + helper and resets `default_agent` to
-`build`. Your projects' `.orchestrator/` data is not touched.
+Removes the shipped agent/command files + helper and resets
+`default_agent` to `build` (preserving locally modified files as
+`.bak-*` backups). Your projects' `.orchestrator/` data is not touched.
+Pass `--purge` if you also want to remove the `orchestrator-safety-baseline`
+block, `.bak-*` backups, and `orchestrator-knowledge/`.
 
 ### Models and fallback
 
-Four subagents pin a model in frontmatter (the planner/executor
-pairing); every other agent — including `orchestrator` itself —
-inherits the session model:
+By default, **all agents inherit the session model** you pick in OpenCode
+so subagents never downgrade your quality or stall on slow/unavailable
+free models. To opt into the free planner/executor split (or switch back):
+
+```bash
+python ~/.config/opencode/scripts/orchestrator.py model preset free-tier
+python ~/.config/opencode/scripts/orchestrator.py model preset inherit
+```
+
+The `free-tier` preset pins:
 
 | Agent(s) | Pinned model |
 |---|---|
@@ -254,9 +270,8 @@ cd opencode-orchestrator
 .\install.ps1
 ```
 
-Gỡ cài đặt: `python install.py --uninstall`. Muốn đổi model cho
-planner/executor/tester, sửa dòng `model:` đầu file agent tương ứng trong
-`~/.config/opencode/agents/` (hoặc xóa dòng đó để dùng chung model của session).
+Gỡ cài đặt: `.\uninstall.ps1` (hoặc `.\uninstall.ps1 --purge` để xóa luôn khối phân quyền an toàn, file `.bak-*` và `orchestrator-knowledge/`).
+Mặc định mọi subagent dùng chung model của session để giữ nguyên tốc độ và chất lượng; nếu muốn tách sang bộ model free thì chạy `orchestrator.py model preset free-tier` (hoặc `inherit` để hoàn lại).
 Nếu một model được pin bị xóa khỏi catalog, spawn đúng subagent đó sẽ lỗi
 `Model unavailable` (agent chính không bị ảnh hưởng); CI kiểm tra hằng tuần
 rằng các model pin còn tồn tại (`python scripts/check_pinned_models.py`).

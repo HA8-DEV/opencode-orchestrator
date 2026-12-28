@@ -404,6 +404,20 @@ def main():
         model("set", "beta", f"opencode/model-{idx}")
     assert len(list(agents_dir.glob("beta.md.bak-*"))) == 5
 
+    # model preset free-tier / inherit
+    for name in ("planner", "code-reviewer", "fullstack-developer", "tester"):
+        (agents_dir / f"{name}.md").write_text(
+            f"---\ndescription: {name}\nmode: subagent\n---\nbody\n",
+            encoding="utf-8",
+        )
+    proc = model("preset", "free-tier")
+    assert "PRESET=free-tier" in proc.stdout, proc.stdout
+    assert "opencode/big-pickle" in (agents_dir / "planner.md").read_text(encoding="utf-8")
+    assert "opencode/deepseek-v4.1-flash-free" in (agents_dir / "fullstack-developer.md").read_text(encoding="utf-8")
+    proc = model("preset", "inherit")
+    assert "PRESET=inherit" in proc.stdout, proc.stdout
+    assert "model:" not in (agents_dir / "planner.md").read_text(encoding="utf-8")
+
     # BOM-prefixed agent file can still be updated by model set and rewritten clean
     (agents_dir / "bom-agent.md").write_bytes(
         b"\xef\xbb\xbf---\ndescription: bom\nmode: subagent\n---\nbody\n"
