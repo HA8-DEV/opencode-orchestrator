@@ -40,7 +40,7 @@ def git(*args, cwd=REPO):
 
 def main():
     proc = run([sys.executable, str(SCRIPT), "--version"])
-    assert "1.3.0" in proc.stdout, proc.stdout + proc.stderr
+    assert "1.4.0" in proc.stdout, proc.stdout + proc.stderr
 
     REPO.mkdir(parents=True)
     git("init", "-b", "main")
@@ -514,7 +514,7 @@ def main():
         encoding="utf-8",
     )
     (doc_cfg / ".opencode-orchestrator-manifest.json").write_text(
-        json.dumps({"version": 1, "orchestrator_version": "1.3.0", "files": []}),
+        json.dumps({"version": 1, "orchestrator_version": "1.4.0", "files": []}),
         encoding="utf-8",
     )
     cat_file = BASE / "doc-cat.json"
@@ -572,7 +572,7 @@ def main():
             return resp.status, resp.getheader("Content-Type"), raw
 
         st, _, raw = req_api("GET", "/api/overview")
-        assert st == 200 and json.loads(raw)["version"] == "1.3.0"
+        assert st == 200 and json.loads(raw)["version"] == "1.4.0"
         st, _, raw = req_api("GET", "/api/run/dash-1/status")
         ov = json.loads(raw)
         assert st == 200 and ov["focus"]["phase"] == "Build"
